@@ -8,24 +8,37 @@
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/wealth.css">
 <link rel="stylesheet" href="/static/chat.css">
+<link rel="stylesheet" href="/static/theme.css">
 </head>
 <body>
-<header class="top">
-  <div class="brand">MS 자산 비서</div>
+<div class="shell">
+<aside class="side" aria-label="메뉴">
+  <div class="brand">
+    <span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8f96ff"/><stop offset="1" stop-color="#4fd1c5"/></linearGradient></defs><rect width="32" height="32" rx="9" fill="url(#lg)"/><path d="M8 21.5l5-6 4 3.5 7-9" fill="none" stroke="#0b0e14" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+    <div class="brand-txt"><b>MS 자산 비서</b><small>Private Wealth</small></div>
+  </div>
   <nav class="tabs">
     <button type="button" data-view="dash" class="on">대시보드</button>
     <button type="button" data-view="market">시장 브리핑</button>
     <button type="button" data-view="signals">매매 신호</button>
     <button type="button" data-view="settings">연동 설정</button>
   </nav>
-  <div class="badges">
-    <span id="badge-source" class="badge">-</span>
-    <span id="badge-trading" class="badge">-</span>
+  <div class="side-foot">
+    <div class="badges">
+      <span id="badge-source" class="badge">-</span>
+      <span id="badge-trading" class="badge">-</span>
+    </div>
+    <div id="source-chips" class="chips"></div>
   </div>
-  <div id="source-chips" class="chips"></div>
-  <div class="actions">
+</aside>
+<div class="content">
+<header class="top">
+  <div class="page-head">
+    <h1 id="page-title">대시보드</h1>
     <span id="asof" class="muted"></span>
-    <button id="refresh" type="button">새로고침</button>
+  </div>
+  <div class="actions">
+    <button id="refresh" type="button" class="btn-icon-txt">새로고침</button>
     <button id="theme" type="button" title="밝은/어두운 화면 전환">밝게</button>
   </div>
 </header>
@@ -43,10 +56,13 @@
   <div id="warnings" class="warn" hidden></div>
 
   <section class="summary">
-    <div class="card big">
-      <div class="label">총자산</div>
-      <div id="total-value" class="value">-</div>
-      <div id="total-pl" class="sub">-</div>
+    <div class="card big hero">
+      <div class="hero-main">
+        <div class="label">총자산</div>
+        <div id="total-value" class="value">-</div>
+        <div id="total-pl" class="sub">-</div>
+      </div>
+      <div id="hero-spark" class="hero-spark"></div>
     </div>
     <div class="card">
       <div class="label">투자원금</div>
@@ -62,8 +78,13 @@
 
   <section class="card">
     <div class="card-head"><h2>자산군 비중</h2></div>
-    <div id="class-bar" class="stackbar" role="img" aria-label="자산군 비중"></div>
-    <div id="class-legend" class="legend"></div>
+    <div class="mix">
+      <div id="class-donut" class="donut" role="img" aria-label="자산군 비중 도넛 차트"></div>
+      <div class="mix-side">
+        <div id="class-bar" class="stackbar" role="img" aria-label="자산군 비중"></div>
+        <div id="class-legend" class="legend"></div>
+      </div>
+    </div>
     <div id="source-legend" class="legend muted-legend"></div>
   </section>
 
@@ -344,6 +365,10 @@
 
   <p class="muted foot" id="storage-path"></p>
 </main>
+</div>
+</div>
+<script src="/static/vendor/echarts.min.js"></script>
+<script src="/static/charts.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/wealth.js"></script>
 <script src="/static/chat.js"></script>
