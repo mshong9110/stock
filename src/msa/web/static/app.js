@@ -556,3 +556,12 @@ document.querySelectorAll("[data-preset]").forEach((b) => b.addEventListener("cl
 
 // 주소의 #탭 으로 바로 열기 (모든 정의 뒤에 실행)
 if (["#settings", "#market", "#signals"].includes(location.hash)) showView(location.hash.slice(1));
+
+// ---- 화면 테마 (기본 어둡게) ----
+function applyTheme(th) {
+  document.documentElement.dataset.theme = th;
+  $("#theme").textContent = th === "dark" ? "밝게" : "어둡게";
+  try { localStorage.setItem("msa-theme", th); } catch (_) {}
+}
+applyTheme(document.documentElement.dataset.theme || "dark");
+$("#theme").addEventListener("click", () => applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
