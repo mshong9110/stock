@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     # 토스증권 연동이 없을 때 미국 달러 자산 환산에 쓸 고정 환율
     usd_krw_fallback: float | None = Field(default=None, alias="MSA_USD_KRW")
 
+    # 시장 브리핑: 한국은행 ECOS 무료 인증키(선택), 관심 ETF·코인 목록(쉼표 구분, 비우면 기본 목록)
+    ecos_api_key: SecretStr = Field(default=SecretStr(""), alias="ECOS_API_KEY")
+    briefing_watchlist: str = Field(default="", alias="MSA_WATCHLIST")
+
     web_host: str = Field(default="127.0.0.1", alias="MSA_WEB_HOST")
     web_port: int = Field(default=8765, alias="MSA_WEB_PORT")
 
