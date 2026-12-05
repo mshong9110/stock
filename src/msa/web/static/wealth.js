@@ -31,77 +31,68 @@ function showTip(ev, html) {
 }
 const hideTip = () => (tip.hidden = true);
 
-// ---- 공용: 차트 (SVG) -----------------------------------------------------------
+// ---- 공용: 차트 (Apache ECharts, charts.js) ------------------------------------
 function lineChart(el, rows, series, opts = {}) {
   if (rows.length < 2) {
+    MSChart.unmount(el);
     el.innerHTML = `<div class="empty">기록이 ${rows.length}일치 있습니다. 이틀 이상 쌓이면 그래프가 그려집니다.</div>`;
     return;
   }
-  const Wd = 1000, H = 280, L = 64, R = 16, T = 30, B = 28;
-  const vals = rows.flatMap((r) => series.map((s) => r[s.key]));
-  let lo = Math.min(...vals), hi = Math.max(...vals);
-  const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.05 || 1; lo -= pad; hi += pad;
-  const X = (i) => L + (i / (rows.length - 1)) * (Wd - L - R);
-  const Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
-  const path = (k) => rows.map((r, i) => `${i ? "L" : "M"}${X(i).toFixed(1)} ${Y(r[k]).toFixed(1)}`).join("");
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => lo + t * (hi - lo));
-  const xi = [0, Math.floor((rows.length - 1) / 3), Math.floor((2 * (rows.length - 1)) / 3), rows.length - 1];
-  const last = rows[rows.length - 1];
-  el.innerHTML = `<svg viewBox="0 0 ${Wd} ${H}" role="img" aria-label="${esc(opts.label || "추이")}">
-    ${ticks.map((v) => `<line x1="${L}" x2="${Wd - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/>
-      <text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end" class="ax">${eok(v)}</text>`).join("")}
-    ${xi.map((i, j) => `<text x="${X(i)}" y="${H - 6}" text-anchor="${j === 0 ? "start" : j === xi.length - 1 ? "end" : "middle"}" class="ax">${rows[i].day.slice(2).replace(/-/g, ".")}</text>`).join("")}
-    ${series.map((s) => `<path d="${path(s.key)}" fill="none" stroke="${s.color}" stroke-width="2" ${s.dash ? 'stroke-dasharray="5 4"' : ""} stroke-linejoin="round"/>`).join("")}
-    ${series.filter((s) => !s.dash).map((s) => `<circle cx="${X(rows.length - 1)}" cy="${Y(last[s.key])}" r="4" fill="${s.color}" stroke="var(--card)" stroke-width="2"/>`).join("")}
-    ${series.map((s, i) => `<g transform="translate(${L + 4 + i * 110},12)"><line x1="0" x2="18" y1="0" y2="0" stroke="${s.color}" stroke-width="2" ${s.dash ? 'stroke-dasharray="5 4"' : ""}/><text x="24" y="4" class="ax ink">${esc(s.label)}</text></g>`).join("")}
-    <line class="xh" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="var(--muted)" stroke-width="1" visibility="hidden"/>
-    <rect x="${L}" y="${T}" width="${Wd - L - R}" height="${H - T - B}" fill="transparent" class="hit"/>
-  </svg>`;
-  const svg = el.querySelector("svg"), xh = svg.querySelector(".xh");
-  svg.querySelector(".hit").addEventListener("mousemove", (ev) => {
-    const b = svg.getBoundingClientRect();
-    const px = ((ev.clientX - b.left) / b.width) * Wd;
-    const i = Math.max(0, Math.min(rows.length - 1, Math.round(((px - L) / (Wd - L - R)) * (rows.length - 1))));
-    xh.setAttribute("x1", X(i)); xh.setAttribute("x2", X(i)); xh.setAttribute("visibility", "visible");
-    const r = rows[i];
-    showTip(ev, `<b>${r.day}</b>` + series.map((s) => `<div><i class="sw" style="background:${s.color}"></i>${esc(s.label)} <b>${won(r[s.key])}</b></div>`).join(""));
-  });
-  svg.querySelector(".hit").addEventListener("mouseleave", () => { xh.setAttribute("visibility", "hidden"); hideTip(); });
+  el.setAttribute("role", "img"); el.setAttribute("aria-label", opts.label || "추이");
+  MSChart.mount(el, (t) => ({
+    ...MSChart.base(t),
+    grid: { left: 8, right: 16, top: 44, bottom: 8, containLabel: true },
+    legend: { top: 0, left: 0, icon: "roundRect", itemWidth: 14, itemHeight: 4, itemGap: 20,
+      textStyle: { color: t.ink, fontSize: 12, fontFamily: MSChart.font } },
+    tooltip: { ...MSChart.base(t).tooltip, trigger: "axis",
+      axisPointer: { type: "line", lineStyle: { color: t.faint, type: [4, 4] } },
+      formatter: (ps) => `<b>${ps[0].axisValue}</b>` + ps.map((p) =>
+        `<div style="margin-top:4px"><i class="sw" style="background:${p.color}"></i>${esc(p.seriesName)} <b>${won(p.value)}</b></div>`).join("") },
+    xAxis: { type: "category", boundaryGap: false, data: rows.map((r) => r.day.slice(2).replace(/-/g, ".")),
+      ...MSChart.axisCommon(t), splitLine: { show: false } },
+    yAxis: { type: "value", scale: true, ...MSChart.axisCommon(t), axisLabel: { ...MSChart.axisCommon(t).axisLabel, formatter: eok } },
+    series: series.map((s, i) => {
+      const c = MSChart.resolve(s.color);
+      return {
+        name: s.label, type: "line", data: rows.map((r) => r[s.key]), showSymbol: false, symbolSize: 8, smooth: 0.25,
+        lineStyle: { width: s.dash ? 1.5 : 2, color: c, type: s.dash ? [5, 4] : "solid" }, itemStyle: { color: c },
+        emphasis: { focus: "series" },
+        areaStyle: i === 0 ? { color: MSChart.gradient(c, 0.3, 0) } : undefined,
+        endLabel: s.dash ? undefined : { show: false },
+      };
+    }),
+  }));
 }
 
-// 막대: items = [{label, value, tip}], 양수는 상승색, 음수는 하락색 (pos/neg 색 지정 가능)
+// 막대: items = [{label, value, value2?, tip}], 양수는 상승색, 음수는 하락색
+// opts.single: 모든 막대를 한 색 클래스로 (b-in 등), opts.cls1/cls2: 두 값을 나란히
+const BAR_COLOR = { "b-up": "--up", "b-down": "--down", "b-in": "--ok", "b-out": "--muted" };
+// 막대 끝은 진하게, 기준선 쪽은 살짝 옅게
+const barFill = (c, v) => new echarts.graphic.LinearGradient(0, v >= 0 ? 0 : 1, 0, v >= 0 ? 1 : 0,
+  [{ offset: 0, color: c }, { offset: 1, color: MSChart.alpha(c, 0.55) }]);
 function barChart(el, items, opts = {}) {
-  if (!items.length) { el.innerHTML = `<div class="empty">${esc(opts.empty || "데이터가 없습니다")}</div>`; return; }
-  const Wd = 1000, H = opts.height || 220, L = 64, R = 16, T = 16, B = 28;
-  const vals = items.flatMap((d) => [d.value, d.value2 ?? 0, 0]);
-  let lo = Math.min(...vals), hi = Math.max(...vals);
-  if (lo === hi) hi = lo + 1;
-  const pad = (hi - lo) * 0.08; hi += pad; if (lo < 0) lo -= pad;
-  const Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
-  const slot = (Wd - L - R) / items.length;
+  if (!items.length) { MSChart.unmount(el); el.innerHTML = `<div class="empty">${esc(opts.empty || "데이터가 없습니다")}</div>`; return; }
+  el.setAttribute("role", "img"); el.setAttribute("aria-label", opts.label || "막대 그래프");
+  el.style.height = (opts.height || 240) + "px";
   const pairs = items.some((d) => d.value2 != null);
-  const bw = Math.min(pairs ? 18 : 28, slot * (pairs ? 0.32 : 0.6));
-  const bar = (x, v, cls) => {
-    const y0 = Y(0), y1 = Y(v), top = Math.min(y0, y1), h = Math.max(1, Math.abs(y1 - y0));
-    return `<rect x="${x}" y="${top}" width="${bw}" height="${h}" rx="3" class="${cls}"/>`;
-  };
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => lo + t * (hi - lo));
-  const every = Math.ceil(items.length / 12);
-  el.innerHTML = `<svg viewBox="0 0 ${Wd} ${H}" role="img" aria-label="${esc(opts.label || "막대 그래프")}">
-    ${ticks.map((v) => `<line x1="${L}" x2="${Wd - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end" class="ax">${eok(v)}</text>`).join("")}
-    <line x1="${L}" x2="${Wd - R}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--muted)"/>
-    ${items.map((d, i) => {
-      const cx = L + slot * i + slot / 2;
-      const a = pairs ? bar(cx - bw - 1, d.value, opts.cls1 || "b-in") + bar(cx + 1, d.value2 ?? 0, opts.cls2 || "b-out")
-                      : bar(cx - bw / 2, d.value, opts.single || (d.value >= 0 ? "b-up" : "b-down"));
-      return `<g class="bh" data-i="${i}">${a}<rect x="${L + slot * i}" y="${T}" width="${slot}" height="${H - T - B}" fill="transparent"/>
-        ${i % every === 0 ? `<text x="${cx}" y="${H - 6}" text-anchor="middle" class="ax">${esc(d.label)}</text>` : ""}</g>`;
-    }).join("")}
-  </svg>`;
-  el.querySelectorAll(".bh").forEach((g) => {
-    g.addEventListener("mousemove", (ev) => showTip(ev, items[Number(g.dataset.i)].tip));
-    g.addEventListener("mouseleave", hideTip);
+  const col = (cls) => MSChart.resolve(`var(${BAR_COLOR[cls] || "--accent"})`);
+  const bar = (vals, colorOf, name) => ({
+    type: "bar", name, data: vals.map((v, i) => ({ value: v, itemStyle: { color: barFill(colorOf(v, i), v),
+      borderRadius: v >= 0 ? [5, 5, 0, 0] : [0, 0, 5, 5] } })),
+    barMaxWidth: pairs ? 16 : 26, barGap: "20%",
+    emphasis: { itemStyle: { opacity: 0.85 } },
   });
+  MSChart.mount(el, (t) => ({
+    ...MSChart.base(t),
+    grid: { left: 8, right: 12, top: 16, bottom: 8, containLabel: true },
+    tooltip: { ...MSChart.base(t).tooltip, trigger: "axis", axisPointer: { type: "shadow", shadowStyle: { color: MSChart.alpha(t.accent, 0.08) } },
+      formatter: (ps) => items[ps[0].dataIndex].tip || "" },
+    xAxis: { type: "category", data: items.map((d) => d.label), ...MSChart.axisCommon(t), splitLine: { show: false } },
+    yAxis: { type: "value", ...MSChart.axisCommon(t), axisLabel: { ...MSChart.axisCommon(t).axisLabel, formatter: eok } },
+    series: pairs
+      ? [bar(items.map((d) => d.value), () => col(opts.cls1 || "b-in")), bar(items.map((d) => d.value2 ?? 0), () => col(opts.cls2 || "b-out"))]
+      : [bar(items.map((d) => d.value), (v) => col(opts.single || (v >= 0 ? "b-up" : "b-down")))],
+  }));
 }
 
 // ---- 탭과 화면 붙이기 -----------------------------------------------------------
@@ -187,7 +178,7 @@ function renderTrend() {
   const rows = daily.slice(-W.days);
   lineChart($("#tr-line"), rows, [
     { key: "total_value_krw", label: "총자산", color: "var(--accent)" },
-    { key: "net_worth_krw", label: "순자산", color: "var(--c-REAL_ESTATE)" },
+    { key: "net_worth_krw", label: "순자산", color: "var(--series-2)" },
     { key: "total_cost_krw", label: "투자원금", color: "var(--muted)", dash: true },
   ], { label: "총자산, 순자산, 투자원금 추이" });
   const ms = monthly.slice(-24);

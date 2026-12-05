@@ -66,6 +66,22 @@ function renderSummary(v) {
 }
 
 function renderClasses(v) {
+  const donut = $("#class-donut");
+  if (donut && window.MSChart) {
+    const total = v.by_class.reduce((a, b) => a + Number(b.value_krw), 0);
+    MSChart.mount(donut, (t) => ({
+      ...MSChart.base(t),
+      tooltip: { ...MSChart.base(t).tooltip, trigger: "item",
+        formatter: (p) => `<i class="sw" style="background:${p.color}"></i><b>${esc(p.name)}</b><div style="margin-top:4px">${krw(p.value)}원 · ${pct(p.value / (total || 1))}</div>` },
+      title: { text: total >= 1e8 ? (total / 1e8).toFixed(2) + "억" : krw(total), subtext: "총자산", left: "center", top: "39%",
+        textStyle: { color: t.ink, fontSize: 20, fontWeight: 700, fontFamily: MSChart.font },
+        subtextStyle: { color: t.muted, fontSize: 12, fontFamily: MSChart.font }, itemGap: 4 },
+      series: [{ type: "pie", radius: ["64%", "88%"], padAngle: 1.5, avoidLabelOverlap: true, label: { show: false },
+        itemStyle: { borderRadius: 4, borderColor: t.card, borderWidth: 2 },
+        emphasis: { scale: true, scaleSize: 5 },
+        data: v.by_class.map((b) => ({ name: b.label, value: Number(b.value_krw), itemStyle: { color: MSChart.resolve(color(b.key)) } })) }],
+    }));
+  }
   $("#class-bar").innerHTML = v.by_class
     .map((b) => `<div style="width:${Number(b.weight) * 100}%;background:${color(b.key)}" title="${esc(b.label)} ${pct(b.weight)}"></div>`)
     .join("");
@@ -122,31 +138,52 @@ function renderPositions() {
 
 function renderHistory(rows) {
   const el = $("#history");
+  heroSpark(rows.map((r) => r.total_value_krw));
   if (rows.length < 2) {
+    MSChart.unmount(el);
     el.innerHTML = `<div class="empty">스냅샷이 ${rows.length}일치 쌓였습니다. 이틀 이상 쌓이면 추이가 그려집니다.</div>`;
     return;
   }
-  const W = 1000, H = 260, L = 70, R = 16, T = 16, B = 28;
-  const vals = rows.flatMap((r) => [r.total_value_krw, r.total_cost_krw]);
-  let lo = Math.min(...vals), hi = Math.max(...vals);
-  const pad = (hi - lo) * 0.1 || hi * 0.05 || 1; lo -= pad; hi += pad;
-  const X = (i) => L + (i / (rows.length - 1)) * (W - L - R);
-  const Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
-  const line = (key) => rows.map((r, i) => `${i ? "L" : "M"}${X(i).toFixed(1)} ${Y(r[key]).toFixed(1)}`).join("");
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => lo + t * (hi - lo));
   const fmtAxis = (v) => (v >= 1e8 ? (v / 1e8).toFixed(2) + "억" : Math.round(v / 1e4).toLocaleString("ko-KR") + "만");
-  const xi = [0, Math.floor((rows.length - 1) / 2), rows.length - 1];
-  const last = rows[rows.length - 1];
-  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="총자산과 투자원금 추이">
-    ${ticks.map((v) => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/>
-      <text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="12" fill="var(--muted)">${fmtAxis(v)}</text>`).join("")}
-    ${xi.map((i) => `<text x="${X(i)}" y="${H - 6}" text-anchor="middle" font-size="12" fill="var(--muted)">${rows[i].day.slice(5)}</text>`).join("")}
-    <path d="${line("total_cost_krw")}" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="4 4"/>
-    <path d="${line("total_value_krw")}" fill="none" stroke="var(--accent)" stroke-width="2.5"/>
-    <circle cx="${X(rows.length - 1)}" cy="${Y(last.total_value_krw)}" r="4" fill="var(--accent)"/>
-    <text x="${L + 8}" y="${T + 12}" font-size="12" fill="var(--accent)">— 총자산</text>
-    <text x="${L + 80}" y="${T + 12}" font-size="12" fill="var(--muted)">- - 투자원금</text>
-  </svg>`;
+  el.setAttribute("role", "img"); el.setAttribute("aria-label", "총자산과 투자원금 추이");
+  MSChart.mount(el, (t) => ({
+    ...MSChart.base(t),
+    grid: { left: 8, right: 16, top: 40, bottom: 8, containLabel: true },
+    legend: { top: 0, left: 0, icon: "roundRect", itemWidth: 14, itemHeight: 4, itemGap: 20,
+      textStyle: { color: t.ink, fontSize: 12, fontFamily: MSChart.font } },
+    tooltip: { ...MSChart.base(t).tooltip, trigger: "axis", axisPointer: { type: "line", lineStyle: { color: t.faint, type: [4, 4] } },
+      formatter: (ps) => `<b>${rows[ps[0].dataIndex].day}</b>` + ps.map((p) =>
+        `<div style="margin-top:4px"><i class="sw" style="background:${p.color}"></i>${esc(p.seriesName)} <b>${krw(p.value)}원</b></div>`).join("") },
+    xAxis: { type: "category", boundaryGap: false, data: rows.map((r) => r.day.slice(5).replace("-", ".")),
+      ...MSChart.axisCommon(t), splitLine: { show: false } },
+    yAxis: { type: "value", scale: true, ...MSChart.axisCommon(t), axisLabel: { ...MSChart.axisCommon(t).axisLabel, formatter: fmtAxis } },
+    series: [
+      { name: "총자산", type: "line", data: rows.map((r) => r.total_value_krw), showSymbol: false, smooth: 0.25,
+        lineStyle: { width: 2, color: t.accent }, itemStyle: { color: t.accent }, areaStyle: { color: MSChart.gradient(t.accent, 0.32, 0) } },
+      { name: "투자원금", type: "line", data: rows.map((r) => r.total_cost_krw), showSymbol: false,
+        lineStyle: { width: 1.5, color: t.muted, type: [5, 4] }, itemStyle: { color: t.muted } },
+    ],
+  }));
+}
+
+// 총자산 카드 오른쪽의 작은 추이 그래프 (최근 90일)
+function heroSpark(vals) {
+  const el = $("#hero-spark");
+  if (!el) return;
+  vals = vals.slice(-90);
+  if (vals.length < 2) { el.innerHTML = ""; return; }
+  const w = 320, h = 96;
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (hi === lo) { hi += 1; lo -= 1; }
+  const pts = vals.map((v, i) => [(i / (vals.length - 1)) * w, 6 + (1 - (v - lo) / (hi - lo)) * (h - 12)]);
+  const d = pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join("");
+  const [lx, ly] = pts[pts.length - 1];
+  el.innerHTML = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
+    <defs><linearGradient id="hero-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".35"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>
+    <path d="${d}L${w} ${h}L0 ${h}Z" fill="url(#hero-fill)"/>
+    <path d="${d}" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+    <circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="3.5" fill="var(--accent)"/></svg>
+    <span class="muted">최근 ${vals.length}일</span>`;
 }
 
 // ---- 직접 입력 자산 ----
@@ -244,7 +281,11 @@ setInterval(() => { if (!document.hidden) load(); }, 60_000);
 // ---- 화면 전환 ----
 function showView(v) {
   document.querySelectorAll("main[id^=view-]").forEach((m) => (m.hidden = m.id !== "view-" + v));
-  document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
+  document.querySelectorAll(".tabs button").forEach((b) => {
+    b.classList.toggle("on", b.dataset.view === v);
+    if (!b.title) b.title = b.textContent.replace("✦", "").trim(); // 좁은 화면(아이콘만 보일 때) 이름 표시
+    if (b.dataset.view === v && $("#page-title")) $("#page-title").textContent = b.title;
+  });
   if (v === "settings") loadSettings().catch(showSettingsError);
   if (v === "market") loadMarket();
   if (v === "signals") loadSignals();
