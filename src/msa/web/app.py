@@ -16,6 +16,7 @@ from msa import __version__
 from msa.assets.manual import ManualAsset, ManualAssetIn
 from msa.assets.models import ASSET_CLASS_LABEL
 from msa.config import Settings
+from msa.market.signals import SignalRules, evaluate
 from msa.portfolio.service import PortfolioView
 from msa.settings_store import SettingsUpdate
 from msa.web.runtime import Runtime, test_toss, test_upbit
@@ -90,6 +91,25 @@ def create_app(settings: Settings, sources=None, usd_krw=None, background: bool 
     @app.get("/api/briefing")
     async def briefing(refresh: bool = False):
         return await rt.briefing.get(force=refresh)
+
+    # ---- 매매 신호 (주문 없음) ------------------------------------------------
+    @app.get("/api/signals")
+    async def signals(refresh: bool = False):
+        b = await rt.briefing.get(force=refresh)
+        rules = rt.signal_rules.load()
+        names = {e["symbol"]: e.get("name", e["symbol"]) for e in b["etfs"]}
+        missing = [{"symbol": e["symbol"], "name": e.get("name"), "error": e["error"]} for e in b["etfs"] if e.get("error")]
+        rows = evaluate(rt.briefing.bars, names, rules, [e["symbol"] for e in b["etfs"]])
+        return {"as_of": b["as_of"], "mock": b["mock"], "rules": rules, "rows": rows + missing,
+                "dual_momentum": b["dual_momentum"]}
+
+    @app.get("/api/signals/rules", response_model=SignalRules)
+    async def get_rules():
+        return rt.signal_rules.load()
+
+    @app.put("/api/signals/rules", response_model=SignalRules, dependencies=W)
+    async def put_rules(r: SignalRules):
+        return rt.signal_rules.save(r)
 
     # ---- 연동 설정 --------------------------------------------------------
     @app.get("/api/settings")

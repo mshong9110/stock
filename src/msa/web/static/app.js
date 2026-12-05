@@ -247,6 +247,7 @@ function showView(v) {
   document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
   if (v === "settings") loadSettings().catch(showSettingsError);
   if (v === "market") loadMarket();
+  if (v === "signals") loadSignals();
   if (location.hash !== "#" + v) history.replaceState(null, "", "#" + v);
   document.dispatchEvent(new CustomEvent("msa:view", { detail: v })); // 다른 화면 모듈(wealth.js 등)이 듣습니다
 }
@@ -461,5 +462,97 @@ async function saveWatch(v) {
 $("#mk-watch").addEventListener("submit", (ev) => { ev.preventDefault(); saveWatch(ev.target.briefing_watchlist.value.trim()); });
 $("#mk-watch-reset").addEventListener("click", () => { $("#mk-watch [name=briefing_watchlist]").value = ""; saveWatch(""); });
 
+// ---- 매매 신호 ----
+const PRESETS = {
+  default: { trend_ma: 200, trend_exit: true, rsi_on: true, rsi_period: 2, rsi_buy: 10, rsi_take_profit: true, rsi_sell: 90, wr_on: false, bb_on: false, macd_on: false, adx_on: false, atr_stop_on: false },
+  trend: { trend_ma: 200, trend_exit: true, rsi_on: false, wr_on: false, bb_on: false, macd_on: false, adx_on: false, atr_stop_on: false },
+  macd: { trend_ma: 200, trend_exit: true, rsi_on: false, wr_on: false, bb_on: false, macd_on: true, adx_on: true, adx_min: 25, atr_stop_on: true, atr_mult: 3 },
+  wr: { trend_ma: 200, trend_exit: true, rsi_on: false, wr_on: true, wr_period: 14, wr_buy: -90, bb_on: false, macd_on: false, atr_stop_on: true, atr_mult: 3 },
+};
+const sg = { loading: false };
+
+function fillRules(r) {
+  const f = $("#sg-rules");
+  for (const [k, v] of Object.entries(r)) {
+    const el = f.elements[k];
+    if (!el) continue;
+    if (el.type === "checkbox") el.checked = !!v; else el.value = v;
+  }
+}
+function readRules() {
+  const f = $("#sg-rules"), body = {};
+  for (const el of f.querySelectorAll("input[name]")) body[el.name] = el.type === "checkbox" ? el.checked : Number(el.value);
+  return body;
+}
+
+function sigChart(ch, w = 260, h = 70) {
+  const xs = ch.close.filter((v) => v != null).concat(ch.ma.filter((v) => v != null));
+  if (ch.close.length < 2) return "";
+  const lo = Math.min(...xs), hi = Math.max(...xs) || 1, n = ch.close.length;
+  const X = (i) => (i / (n - 1)) * w, Y = (v) => 3 + (1 - (v - lo) / (hi - lo || 1)) * (h - 6);
+  const path = (arr) => arr.map((v, i) => (v == null ? null : `${X(i).toFixed(1)},${Y(v).toFixed(1)}`)).filter(Boolean).join(" ");
+  const marks = ch.marks.map(([i, m]) => `<circle cx="${X(i).toFixed(1)}" cy="${Y(ch.close[i]).toFixed(1)}" r="3.2" fill="${m === "B" ? "var(--up)" : "var(--down)"}"/>`).join("");
+  return `<svg class="sgchart" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="최근 가격, 이동평균, 매수·매도 표시">
+    <polyline points="${path(ch.ma)}" fill="none" stroke="var(--muted)" stroke-width="1" stroke-dasharray="3 3"/>
+    <polyline points="${path(ch.close)}" fill="none" stroke="var(--accent)" stroke-width="1.5"/>${marks}</svg>`;
+}
+
+function renderSignals(d) {
+  $("#sg-asof").textContent = new Date(d.as_of).toLocaleString("ko-KR") + " 기준" + (d.mock ? " · 모의 데이터" : "");
+  fillRules(d.rules);
+  const dm = d.dual_momentum;
+  $("#sg-dm").hidden = !dm;
+  if (dm) $("#sg-dm").innerHTML = `<b>자산배분(듀얼 모멘텀) 이번 달: ${esc(dm.pick_name)} (${esc(dm.pick)})</b><div class="muted">${esc(dm.reason)}</div>`;
+  const p = (v) => v == null ? "-" : `<span class="${tone(v)}">${signed(v, pct)}</span>`;
+  const n1 = (v, dg = 0) => v == null ? "-" : Number(v).toFixed(dg);
+  const order = { buy: 0, sell: 1, hold: 2, wait: 3, off: 4 };
+  const rows = d.rows.slice().sort((a, b) => (a.error ? 9 : order[a.tone]) - (b.error ? 9 : order[b.tone]));
+  $("#sg-list").innerHTML = rows.map((r) => r.error
+    ? `<div class="sg"><div class="sg-head"><b>${esc(r.name || r.symbol)}</b><span class="sym">${esc(r.symbol)}</span></div><div class="muted">${esc(r.error)}</div></div>`
+    : `<div class="sg">
+      <div class="sg-head"><b>${esc(r.name)}</b><span class="sym">${esc(r.symbol)}</span><span class="sg-badge ${r.tone}">${esc(r.label)}</span></div>
+      <div class="sg-body">
+        <div class="sg-left">
+          ${sigChart(r.chart)}
+          <ul class="sg-why">${r.reasons.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+        </div>
+        <table class="sg-ind">
+          <tr><th>RSI(${d.rules.rsi_period})</th><td>${n1(r.snapshot.rsi)}</td><th>Williams %R</th><td>${n1(r.snapshot.williams_r)}</td></tr>
+          <tr><th>스토캐스틱 %K</th><td>${n1(r.snapshot.stoch_k)}</td><th>볼린저 %B</th><td>${n1(r.snapshot.bb_pct, 2)}</td></tr>
+          <tr><th>MACD 히스토그램</th><td class="${tone(r.snapshot.macd_hist)}">${n1(r.snapshot.macd_hist, 2)}</td><th>ADX</th><td>${n1(r.snapshot.adx)}</td></tr>
+          <tr><th>${d.rules.trend_ma}일선 대비</th><td>${r.snapshot.ma ? p(r.snapshot.close / r.snapshot.ma - 1) : "-"}</td><th>ATR 손절선</th><td>${r.snapshot.stop ? num(r.snapshot.stop, 2) : "-"}</td></tr>
+        </table>
+        <table class="sg-perf">
+          <tr><th>최근 ${Math.round(r.perf.days / 21)}개월</th><th>수익률</th><th>최대낙폭</th></tr>
+          <tr><td>이 규칙</td><td>${p(r.perf.ret)}</td><td>${p(r.perf.mdd)}</td></tr>
+          <tr><td>추세 필터만</td><td>${p(r.perf.trend_ret)}</td><td>${p(r.perf.trend_mdd)}</td></tr>
+          <tr><td>단순 보유</td><td>${p(r.perf.bh_ret)}</td><td>${p(r.perf.bh_mdd)}</td></tr>
+          <tr><td colspan="3" class="muted">매매 ${r.perf.trades}회${r.perf.win_rate != null ? ` · 승률 ${(r.perf.win_rate * 100).toFixed(0)}%` : ""} · 보유 비중 ${(r.perf.exposure * 100).toFixed(0)}%</td></tr>
+        </table>
+      </div></div>`).join("") || `<div class="muted">관심 종목이 없습니다.</div>`;
+}
+
+async function loadSignals(force = false) {
+  if (sg.loading) return;
+  sg.loading = true; $("#sg-refresh").disabled = true;
+  try {
+    renderSignals(await api("/api/signals" + (force ? "?refresh=true" : "")));
+    $("#sg-error").hidden = true;
+  } catch (e) { $("#sg-error").hidden = false; $("#sg-error").textContent = "오류: " + e.message; }
+  finally { sg.loading = false; $("#sg-refresh").disabled = false; }
+}
+$("#sg-refresh").addEventListener("click", () => loadSignals(true));
+$("#sg-rules").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  try {
+    await api("/api/signals/rules", { method: "PUT", body: JSON.stringify(readRules()) });
+    await loadSignals();
+  } catch (e) { $("#sg-error").hidden = false; $("#sg-error").textContent = "오류: " + e.message; }
+});
+document.querySelectorAll("[data-preset]").forEach((b) => b.addEventListener("click", () => {
+  fillRules({ ...readRules(), ...PRESETS[b.dataset.preset] });
+  $("#sg-rules").requestSubmit();
+}));
+
 // 주소의 #탭 으로 바로 열기 (모든 정의 뒤에 실행)
-if (location.hash === "#settings" || location.hash === "#market") showView(location.hash.slice(1));
+if (["#settings", "#market", "#signals"].includes(location.hash)) showView(location.hash.slice(1));

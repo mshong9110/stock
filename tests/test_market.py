@@ -41,7 +41,7 @@ def test_parse_toss_candles_and_ecos():
     pts, nxt, cur = D.parse_toss_candles({"candles": [
         {"timestamp": "2026-12-04T00:00:00+09:00", "closePrice": "34500", "currency": "KRW"},
         {"timestamp": "2026-12-03T00:00:00+09:00", "closePrice": "34000"}], "nextBefore": "2026-12-02T00:00:00+09:00"})
-    assert pts == [(date(2026, 12, 4), 34500.0), (date(2026, 12, 3), 34000.0)] and nxt and cur == "KRW"
+    assert [(b[0], b[4]) for b in pts] == [(date(2026, 12, 4), 34500.0), (date(2026, 12, 3), 34000.0)] and nxt and cur == "KRW"
     s = D.parse_ecos({"StatisticSearch": {"row": [{"TIME": "202611", "DATA_VALUE": "2.50"}, {"TIME": "202610", "DATA_VALUE": "2.50"}]}})
     assert s.last == (date(2026, 11, 1), 2.5)
     with pytest.raises(ValueError):
