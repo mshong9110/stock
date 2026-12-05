@@ -14,7 +14,8 @@ H = {"X-MSA": "1"}
 def test_store_merge_mask_and_permissions(tmp_path):
     st = SettingsStore(tmp_path / "settings.json")
     st.save(SettingsUpdate(toss_client_id="tsck_live_abc", toss_client_secret="supersecretvalue1234", toss_account_seq="42"))
-    assert stat.S_IMODE(os.stat(tmp_path / "settings.json").st_mode) == 0o600
+    if os.name != "nt":  # Windows 는 POSIX 권한 비트가 없음
+        assert stat.S_IMODE(os.stat(tmp_path / "settings.json").st_mode) == 0o600
     s = st.merged(Settings(MSA_DATA_DIR=tmp_path))
     assert s.toss_enabled and s.toss_account_seq == 42
     v = st.public_view(s)
