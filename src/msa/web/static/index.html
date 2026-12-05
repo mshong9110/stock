@@ -1,9 +1,10 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="ko" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MS 자산 비서</title>
+<script>try { document.documentElement.dataset.theme = localStorage.getItem("msa-theme") || "dark"; } catch (_) {}</script>
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/wealth.css">
 </head>
@@ -13,6 +14,7 @@
   <nav class="tabs">
     <button type="button" data-view="dash" class="on">대시보드</button>
     <button type="button" data-view="market">시장 브리핑</button>
+    <button type="button" data-view="signals">매매 신호</button>
     <button type="button" data-view="settings">연동 설정</button>
   </nav>
   <div class="badges">
@@ -23,6 +25,7 @@
   <div class="actions">
     <span id="asof" class="muted"></span>
     <button id="refresh" type="button">새로고침</button>
+    <button id="theme" type="button" title="밝은/어두운 화면 전환">밝게</button>
   </div>
 </header>
 
@@ -183,6 +186,75 @@
   </section>
 
   <p class="muted foot">데이터 출처: FRED(세인트루이스 연준), 한국은행 ECOS, 토스증권, 업비트, 각 기관 공식 RSS. 각 통계의 저작권은 원 작성 기관에 있으며 개인 참고용으로만 표시합니다.</p>
+</main>
+
+<main id="view-signals" hidden>
+  <div id="sg-error" class="error" hidden></div>
+  <section class="card">
+    <div class="card-head">
+      <h2>오늘의 매매 신호</h2>
+      <span class="muted" id="sg-asof"></span>
+      <button type="button" id="sg-refresh" class="push">다시 계산</button>
+    </div>
+    <p class="muted sg-note">200일 이동평균 추세 필터가 매수 허용 여부를 정하고, 켠 보조지표가 진입 시점을 고릅니다. <b>신호만 보여주며 주문은 하지 않습니다.</b> 최근 성과는 같은 규칙을 지난 데이터에 적용한 참고치(종가 체결, 편도 비용 반영)이며 기간이 짧아 미래를 보장하지 않습니다.</p>
+    <div id="sg-dm" class="dm" hidden></div>
+    <div id="sg-list" class="sg-list"><div class="muted">계산 중…</div></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>매매 기준 설정</h2>
+      <span class="muted">근거와 지표 설명은 '자동매매 전략 비교와 추천' 문서 참고</span>
+    </div>
+    <div class="row sg-presets">
+      <span class="muted">빠른 선택</span>
+      <button type="button" data-preset="default">기본: 200일선 + RSI(2) 눌림목</button>
+      <button type="button" data-preset="trend">추세 필터만</button>
+      <button type="button" data-preset="macd">200일선 + MACD·ADX</button>
+      <button type="button" data-preset="wr">200일선 + Williams %R</button>
+    </div>
+    <form id="sg-rules" class="rules" autocomplete="off">
+      <fieldset>
+        <legend>추세 필터 (필수)</legend>
+        <label>이동평균 기간(일)<input name="trend_ma" type="number" min="20" max="300"></label>
+        <label class="chk"><input name="trend_exit" type="checkbox"> 이동평균 아래로 내려가면 매도</label>
+      </fieldset>
+      <fieldset>
+        <legend><label class="chk"><input name="rsi_on" type="checkbox"> RSI 눌림목 매수</label></legend>
+        <label>기간<input name="rsi_period" type="number" min="2" max="30"></label>
+        <label>매수 기준(이하)<input name="rsi_buy" type="number" min="1" max="50" step="1"></label>
+        <label class="chk"><input name="rsi_take_profit" type="checkbox"> 과열 시 차익 매도</label>
+        <label>매도 기준(이상)<input name="rsi_sell" type="number" min="50" max="99" step="1"></label>
+      </fieldset>
+      <fieldset>
+        <legend><label class="chk"><input name="wr_on" type="checkbox"> Williams %R 과매도 매수</label></legend>
+        <label>기간<input name="wr_period" type="number" min="2" max="60"></label>
+        <label>매수 기준(이하)<input name="wr_buy" type="number" min="-100" max="-50" step="1"></label>
+      </fieldset>
+      <fieldset>
+        <legend><label class="chk"><input name="bb_on" type="checkbox"> 볼린저 하단 이탈 매수</label></legend>
+        <label>기간<input name="bb_period" type="number" min="5" max="60"></label>
+        <label>표준편차 배수<input name="bb_k" type="number" min="1" max="3.5" step="0.1"></label>
+      </fieldset>
+      <fieldset>
+        <legend><label class="chk"><input name="macd_on" type="checkbox"> MACD 신호선 돌파 매수</label></legend>
+        <label class="chk"><input name="adx_on" type="checkbox"> ADX 로 강한 추세일 때만</label>
+        <label>ADX 최소<input name="adx_min" type="number" min="10" max="50" step="1"></label>
+      </fieldset>
+      <fieldset>
+        <legend><label class="chk"><input name="atr_stop_on" type="checkbox"> ATR 추적 손절</label></legend>
+        <label>ATR 기간<input name="atr_period" type="number" min="5" max="60"></label>
+        <label>배수(최고가 − k×ATR)<input name="atr_mult" type="number" min="1" max="6" step="0.5"></label>
+      </fieldset>
+      <fieldset>
+        <legend>비용</legend>
+        <label>편도 비용 %<input name="fee_pct" type="number" min="0" max="2" step="0.05"></label>
+        <span class="muted">수수료+세금+슬리피지. 국내 개별주는 매도 거래세 0.20% 포함 권장</span>
+      </fieldset>
+      <div class="mbtns"><button type="submit" class="primary">저장하고 다시 계산</button></div>
+    </form>
+    <p class="muted">관심 종목은 '시장 브리핑' 탭에서 바꿉니다.</p>
+  </section>
 </main>
 
 <main id="view-settings" hidden>

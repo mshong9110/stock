@@ -141,26 +141,49 @@ def _parse_day(ts: str) -> date | None:
             return None
 
 
-def parse_toss_candles(result: Any) -> tuple[list[tuple[date, float]], str | None, str | None]:
-    """토스 응답(result)에서 (일자, 종가) 목록, nextBefore, 통화."""
+Bar = tuple  # (date, open, high, low, close)
+
+
+def closes(bars: list[Bar]) -> Series:
+    return Series([(b[0], b[4]) for b in bars])
+
+
+def _bar(d: date | None, o: Any, h: Any, l: Any, c: Any) -> Bar | None:
+    cv = _num(c)
+    if d is None or cv is None:
+        return None
+    ov, hv, lv = _num(o), _num(h), _num(l)
+    ov = cv if ov is None else ov
+    hv = max(cv, ov) if hv is None else hv
+    lv = min(cv, ov) if lv is None else lv
+    return (d, ov, hv, lv, cv)
+
+
+def _dedup(bars: list[Bar]) -> list[Bar]:
+    by = {b[0]: b for b in bars}
+    return [by[d] for d in sorted(by)]
+
+
+def parse_toss_candles(result: Any) -> tuple[list[Bar], str | None, str | None]:
+    """토스 응답(result)에서 일봉 목록, nextBefore, 통화."""
     if isinstance(result, dict):
         rows = result.get("candles") or result.get("items") or []
         nxt = result.get("nextBefore")
     else:
         rows, nxt = result or [], None
-    pts, cur = [], None
+    bars, cur = [], None
     for c in rows:
         d = _parse_day(c.get("timestamp") or c.get("date") or "")
-        v = _num(c.get("closePrice", c.get("close")))
+        b = _bar(d, c.get("openPrice"), c.get("highPrice"), c.get("lowPrice"), c.get("closePrice", c.get("close")))
         cur = cur or c.get("currency")
-        if d and v is not None:
-            pts.append((d, v))
-    return pts, nxt, (cur.get("code") if isinstance(cur, dict) else cur)
+        if b:
+            bars.append(b)
+    return bars, nxt, (cur.get("code") if isinstance(cur, dict) else cur)
 
 
-async def toss_daily(client, path: str, symbol: str | None, need: int = 270) -> tuple[Series, str | None]:
+async def toss_daily(client, path: str, symbol: str | None, need: int = 270) -> tuple[list[Bar], str | None]:
     """토스증권 일봉. 한 번에 최대 200개라 nextBefore 로 이어 받습니다."""
-    pts: list[tuple[date, float]] = []
+    bars: list[Bar] = []
     before, cur = None, None
     for _ in range(3):
         params: dict[str, Any] = {"interval": "1d", "count": 200}
@@ -170,14 +193,14 @@ async def toss_daily(client, path: str, symbol: str | None, need: int = 270) -> 
             params["before"] = before
         got, before, c = parse_toss_candles(await client.request("GET", path, params=params))
         cur = cur or c
-        pts += got
-        if len(pts) >= need or not before or not got:
+        bars += got
+        if len(bars) >= need or not before or not got:
             break
-    return Series(sorted(set(pts))), cur
+    return _dedup(bars), cur
 
 
-async def upbit_daily(http: httpx.AsyncClient, market: str, need: int = 380) -> Series:
-    pts: list[tuple[date, float]] = []
+async def upbit_daily(http: httpx.AsyncClient, market: str, need: int = 380) -> list[Bar]:
+    bars: list[Bar] = []
     to = None
     for _ in range(3):
         params: dict[str, Any] = {"market": market, "count": 200}
@@ -189,14 +212,14 @@ async def upbit_daily(http: httpx.AsyncClient, market: str, need: int = 380) -> 
         if not rows:
             break
         for c in rows:
-            d = _parse_day(c.get("candle_date_time_kst", ""))
-            v = _num(c.get("trade_price"))
-            if d and v is not None:
-                pts.append((d, v))
-        if len(pts) >= need:
+            b = _bar(_parse_day(c.get("candle_date_time_kst", "")), c.get("opening_price"), c.get("high_price"),
+                     c.get("low_price"), c.get("trade_price"))
+            if b:
+                bars.append(b)
+        if len(bars) >= need:
             break
         to = rows[-1]["candle_date_time_utc"].replace("T", " ")
-    return Series(sorted(set(pts)))
+    return _dedup(bars)
 
 
 # ---- RSS --------------------------------------------------------------------

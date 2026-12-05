@@ -220,6 +220,7 @@ class BriefingService:
         self._cache: dict | None = None
         self._at = 0.0
         self._lock = asyncio.Lock()
+        self.bars: dict[str, tuple[list, str | None, str]] = {}  # 심볼 -> (일봉, 통화, 출처). 매매 신호 계산에 재사용
 
     def watchlist(self) -> list[str]:
         raw = (getattr(self.settings, "briefing_watchlist", "") or "").strip()
@@ -231,7 +232,8 @@ class BriefingService:
     async def get(self, force: bool = False) -> dict:
         async with self._lock:
             if force or self._cache is None or time.monotonic() - self._at > CACHE_SEC:
-                self._cache = mock_briefing(self.watchlist()) if self.settings.mock else await self._build()
+                self.bars = {}
+                self._cache = mock_briefing(self.watchlist(), self.bars) if self.settings.mock else await self._build()
                 self._at = time.monotonic()
             return self._cache
 
@@ -247,8 +249,8 @@ class BriefingService:
                 if ind.toss:
                     if toss is None:
                         return None
-                    s, _ = await D.toss_daily(toss, f"/api/v1/market-indicators/{ind.toss}/candles", None, need=150)
-                    return indicator_view(ind, s)
+                    bars, _ = await D.toss_daily(toss, f"/api/v1/market-indicators/{ind.toss}/candles", None, need=150)
+                    return indicator_view(ind, D.closes(bars))
                 if ind.ecos:
                     if not ecos_key:
                         return None
@@ -260,11 +262,14 @@ class BriefingService:
                 try:
                     if crypto:
                         mk = sym if sym.startswith("KRW-") else f"KRW-{sym}"
-                        return trend_view(sym.removeprefix("KRW-"), await D.upbit_daily(http, mk), "KRW", "업비트", True)
+                        bars = await D.upbit_daily(http, mk)
+                        self.bars[sym.removeprefix("KRW-")] = (bars, "KRW", "업비트")
+                        return trend_view(sym.removeprefix("KRW-"), D.closes(bars), "KRW", "업비트", True)
                     if toss is None:
                         return {"symbol": sym, "name": NAMES.get(sym, sym), "error": "토스증권 연동 필요"}
-                    s, cur = await D.toss_daily(toss, "/api/v1/candles", sym)
-                    return trend_view(sym, s, cur, "토스증권", False)
+                    bars, cur = await D.toss_daily(toss, "/api/v1/candles", sym)
+                    self.bars[sym] = (bars, cur, "토스증권")
+                    return trend_view(sym, D.closes(bars), cur, "토스증권", False)
                 except Exception as e:  # noqa: BLE001
                     return {"symbol": sym, "name": NAMES.get(sym, sym), "error": str(e)[:160]}
 
@@ -338,7 +343,23 @@ _MOCK_ETF = {
 }
 
 
-def mock_briefing(watch: list[str]) -> dict:
+def _noise(i: int, seed: int) -> float:
+    """결정적 의사 난수 (-1~1)."""
+    x = math.sin(i * 12.9898 + seed * 78.233) * 43758.5453
+    return (x - math.floor(x)) * 2 - 1
+
+
+def _mock_bars(s: Series, seed: int) -> list:
+    out, prev = [], None
+    for i, (d, c) in enumerate(s.points):
+        o = prev if prev is not None else c
+        spread = abs(c) * (0.006 + 0.004 * abs(math.sin(i * 0.9 + seed)))
+        out.append((d, o, max(o, c) + spread, min(o, c) - spread, c))
+        prev = c
+    return out
+
+
+def mock_briefing(watch: list[str], bars_out: dict | None = None) -> dict:
     inds = {}
     for i, ind in enumerate(INDICATORS):
         start, drift, vol = _MOCK_IND[ind.key]
@@ -352,6 +373,11 @@ def mock_briefing(watch: list[str]) -> dict:
         start, drift = _MOCK_ETF.get(sym, (100, 0.0003))
         crypto = sym in CRYPTO
         s = _synthetic(j + 3, start, drift, start * (0.15 if crypto else 0.05), 400)
+        # 지표 계산용 단기 파동 추가 (모의)
+        s = Series([(d, v * (1 + (0.025 * math.sin(i / 2.7 + j) + 0.012 * _noise(i, j)) * (1.6 if crypto else 1)))
+                    for i, (d, v) in enumerate(s.points)])
+        if bars_out is not None:
+            bars_out[sym] = (_mock_bars(s, j), "KRW" if crypto or sym.isdigit() else "USD", "모의 데이터")
         etfs.append(trend_view(sym, s, None, "모의 데이터", crypto))
     today = date.today().isoformat()
     reports = [
