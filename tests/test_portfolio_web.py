@@ -97,7 +97,7 @@ def test_web_mock_mode(tmp_path):
         classes = {b["key"] for b in p["by_class"]}
         assert {"STOCK_KR", "STOCK_US", "CRYPTO", "REAL_ESTATE", "CASH", "OTHER"} <= classes
         assert all(s["ok"] for s in p["sources"])
-        assert len(c.get("/api/history").json()) == 1
+        assert len(c.get("/api/history").json()) >= 1  # 모의 모드는 예시 과거 스냅샷 포함
         assert "MS 자산 비서" in c.get("/").text
     assert (tmp_path / "msa-mock.sqlite3").exists() and not (tmp_path / "msa.sqlite3").exists()
 

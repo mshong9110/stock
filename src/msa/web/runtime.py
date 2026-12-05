@@ -17,9 +17,10 @@ CACHE_SEC = 15  # 레이트리밋 보호: 이 시간 안의 재요청은 캐시�
 
 
 class PortfolioCache:
-    def __init__(self, service: PortfolioService, store: SnapshotStore):
+    def __init__(self, service: PortfolioService, store: SnapshotStore, listeners: list | None = None):
         self.service = service
         self.store = store
+        self.listeners = listeners if listeners is not None else []  # 스냅샷 저장 후 호출 (예: 부채 기록)
         self._view: PortfolioView | None = None
         self._at = 0.0
         self._lock = asyncio.Lock()
@@ -33,6 +34,11 @@ class PortfolioCache:
                 self._view = await self.service.build()
                 self._at = time.monotonic()
                 self.store.save(self._view)
+                for fn in self.listeners:
+                    try:
+                        fn(self._view)
+                    except Exception:  # noqa: BLE001 - 부가 기록 실패가 화면을 막지 않게
+                        pass
             return self._view
 
 
@@ -61,6 +67,7 @@ class Runtime:
         self.stock_broker = None  # 시세 조회용 (토스 또는 모의)
         self.upbit_client = None
         self.mock_upbit = False
+        self.view_listeners: list = []
 
     async def start(self) -> None:
         async with self._lock:
@@ -129,7 +136,7 @@ class Runtime:
                 return Decimal(str(s.usd_krw_fallback)) if s.usd_krw_fallback else None
 
         self.sources = sources
-        self.cache = PortfolioCache(PortfolioService(sources, fx), self.snapshots)
+        self.cache = PortfolioCache(PortfolioService(sources, fx), self.snapshots, self.view_listeners)
 
     # ---- 시세 조회 -------------------------------------------------------
     async def quotes(self, symbols: list[str]) -> list[dict]:

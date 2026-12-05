@@ -15,9 +15,9 @@ from pydantic import BaseModel, Field, SecretStr
 
 from msa.config import Settings
 
-SECRET_FIELDS = {"toss_client_secret", "upbit_secret_key"}
+SECRET_FIELDS = {"toss_client_secret", "upbit_secret_key", "molit_service_key"}
 FIELDS = ["toss_client_id", "toss_client_secret", "toss_account_seq", "upbit_access_key", "upbit_secret_key",
-          "usd_krw_fallback", "mock"]
+          "usd_krw_fallback", "mock", "molit_service_key"]
 
 
 class SettingsUpdate(BaseModel):
@@ -30,6 +30,7 @@ class SettingsUpdate(BaseModel):
     upbit_secret_key: str | None = Field(default=None, max_length=500)
     usd_krw_fallback: str | None = Field(default=None, max_length=30)
     mock: bool | None = None
+    molit_service_key: str | None = Field(default=None, max_length=500)
 
 
 def _mask(v: str) -> str:
@@ -101,6 +102,7 @@ class SettingsStore:
             "upbit_access_key": item("upbit_access_key", s.upbit_access_key),
             "upbit_secret_key": item("upbit_secret_key", s.upbit_secret_key.get_secret_value()),
             "usd_krw_fallback": item("usd_krw_fallback", str(s.usd_krw_fallback or "")),
+            "molit_service_key": item("molit_service_key", s.molit_service_key.get_secret_value()),
             "mock": s.mock,
             "trading_enabled": s.trading_enabled,
             "toss_enabled": s.toss_enabled,

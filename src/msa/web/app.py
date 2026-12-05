@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import mimetypes
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -18,8 +19,12 @@ from msa.config import Settings
 from msa.portfolio.service import PortfolioView
 from msa.settings_store import SettingsUpdate
 from msa.web.runtime import Runtime, test_toss, test_upbit
+from msa.web.wealth_routes import register as register_wealth
 
 STATIC = Path(__file__).parent / "static"
+# Windows 레지스트리가 .js 를 text/plain 으로 등록해 둔 PC 에서도 스크립트가 실행되도록 고정
+mimetypes.add_type("application/javascript", ".js")
+mimetypes.add_type("text/css", ".css")
 
 
 def require_write_header(x_msa: str | None = Header(default=None)) -> None:
@@ -31,15 +36,19 @@ def require_write_header(x_msa: str | None = Header(default=None)) -> None:
 W = [Depends(require_write_header)]
 
 
-def create_app(settings: Settings, sources=None, usd_krw=None) -> FastAPI:
+def create_app(settings: Settings, sources=None, usd_krw=None, background: bool = True) -> FastAPI:
     rt = Runtime(settings, sources, usd_krw)
+    wealth = None
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         await rt.start()
+        if background:
+            wealth.start()  # 매일 자산 스냅샷, 주 1회 부동산 실거래가 갱신
         try:
             yield
         finally:
+            await wealth.stop()
             await rt.stop()
 
     app = FastAPI(title="MS 자산 비서", version=__version__, lifespan=lifespan)
@@ -134,6 +143,8 @@ def create_app(settings: Settings, sources=None, usd_krw=None) -> FastAPI:
             raise HTTPException(404, "not found")
         rt.cache.invalidate()
         return {"ok": True}
+
+    wealth = register_wealth(app, rt, require_write_header)  # 순자산·추이·리밸런싱·현금흐름·세금·부동산
 
     @app.get("/")
     async def index():
