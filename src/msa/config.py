@@ -26,6 +26,18 @@ class Settings(BaseSettings):
     # 토스증권 연동이 없을 때 미국 달러 자산 환산에 쓸 고정 환율
     usd_krw_fallback: float | None = Field(default=None, alias="MSA_USD_KRW")
 
+    # 알림 / 승인 (모두 웹 UI 에서 설정 가능)
+    notify_phone: str = Field(default="", alias="MSA_NOTIFY_PHONE")  # 알림 받을 내 휴대폰
+    solapi_api_key: str = Field(default="", alias="SOLAPI_API_KEY")
+    solapi_api_secret: SecretStr = Field(default=SecretStr(""), alias="SOLAPI_API_SECRET")
+    solapi_sender: str = Field(default="", alias="SOLAPI_SENDER")  # 솔라피에 등록한 발신번호
+    # 안드로이드 문자 중계 폰 (SMS Gateway for Android 앱의 로컬 서버). 문자를 보내고 답장을 받는 '프로그램 쪽' 번호
+    smsgate_url: str = Field(default="", alias="SMSGATE_URL")  # 예: http://192.168.0.23:8080
+    smsgate_user: str = Field(default="sms", alias="SMSGATE_USER")
+    smsgate_password: SecretStr = Field(default=SecretStr(""), alias="SMSGATE_PASSWORD")
+    sms_provider: str = Field(default="", alias="MSA_SMS_PROVIDER")  # "smsgate" | "solapi" | ""
+    approval_ttl_min: int = Field(default=10, ge=1, le=60, alias="MSA_APPROVAL_TTL_MIN")
+
     web_host: str = Field(default="127.0.0.1", alias="MSA_WEB_HOST")
     web_port: int = Field(default=8765, alias="MSA_WEB_PORT")
 
@@ -46,6 +58,26 @@ class Settings(BaseSettings):
     @property
     def upbit_enabled(self) -> bool:
         return bool(self.upbit_access_key and self.upbit_secret_key.get_secret_value())
+
+    @property
+    def smsgate_ready(self) -> bool:
+        return bool(self.smsgate_url and self.smsgate_password.get_secret_value())
+
+    @property
+    def solapi_ready(self) -> bool:
+        return bool(self.solapi_api_key and self.solapi_api_secret.get_secret_value() and self.solapi_sender)
+
+    @property
+    def sms_enabled(self) -> bool:
+        """문자 알림 가능 여부 (내 번호 + 선택한 발송 수단의 설정)."""
+        if not self.notify_phone:
+            return False
+        return {"smsgate": self.smsgate_ready, "solapi": self.solapi_ready}.get(self.sms_provider, False)
+
+    @property
+    def sms_reply_enabled(self) -> bool:
+        """문자 답장으로 승인 가능 여부. 솔라피 등 국내 문자 API 는 답장 수신이 없어 중계 폰일 때만 가능."""
+        return self.sms_enabled and self.sms_provider == "smsgate"
 
     @property
     def token_cache_path(self) -> Path:
