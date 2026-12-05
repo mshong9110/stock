@@ -1,9 +1,10 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="ko" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MS 자산 비서</title>
+<script>try { document.documentElement.dataset.theme = localStorage.getItem("msa-theme") || "dark"; } catch (_) {}</script>
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/wealth.css">
 </head>
@@ -24,6 +25,7 @@
   <div class="actions">
     <span id="asof" class="muted"></span>
     <button id="refresh" type="button">새로고침</button>
+    <button id="theme" type="button" title="밝은/어두운 화면 전환">밝게</button>
   </div>
 </header>
 
