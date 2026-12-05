@@ -20,12 +20,27 @@ class Settings(BaseSettings):
     trading_enabled: bool = Field(default=False, alias="MSA_TRADING_ENABLED")
     mock: bool = Field(default=False, alias="MSA_MOCK")  # true: API 키 없이 모의 데이터로 실행
 
+    upbit_access_key: str = Field(default="", alias="UPBIT_ACCESS_KEY")
+    upbit_secret_key: SecretStr = Field(default=SecretStr(""), alias="UPBIT_SECRET_KEY")
+
+    # 토스증권 연동이 없을 때 미국 달러 자산 환산에 쓸 고정 환율
+    usd_krw_fallback: float | None = Field(default=None, alias="MSA_USD_KRW")
+
     web_host: str = Field(default="127.0.0.1", alias="MSA_WEB_HOST")
     web_port: int = Field(default=8765, alias="MSA_WEB_PORT")
 
     @property
     def db_path(self) -> Path:
-        return self.data_dir / "msa.sqlite3"
+        # 모의 모드는 실제 데이터(직접 입력 자산 등)와 섞이지 않게 별도 DB 사용
+        return self.data_dir / ("msa-mock.sqlite3" if self.mock else "msa.sqlite3")
+
+    @property
+    def toss_enabled(self) -> bool:
+        return bool(self.toss_client_id and self.toss_client_secret.get_secret_value())
+
+    @property
+    def upbit_enabled(self) -> bool:
+        return bool(self.upbit_access_key and self.upbit_secret_key.get_secret_value())
 
     @property
     def token_cache_path(self) -> Path:

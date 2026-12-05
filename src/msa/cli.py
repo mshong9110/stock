@@ -90,11 +90,12 @@ def cmd_serve(args) -> int:
     if args.mock:
         settings.mock = True
     if not settings.mock:
-        settings.require_credentials()
+        on = [n for n, ok in (("토스증권", settings.toss_enabled), ("업비트", settings.upbit_enabled)) if ok]
+        print("연동: " + (", ".join(on) if on else "없음 (직접 입력 자산만 표시)"))
     if settings.web_host not in ("127.0.0.1", "localhost"):
         print(f"경고: {settings.web_host} 로 열면 같은 네트워크의 다른 기기에서도 접속할 수 있습니다.", file=sys.stderr)
     url = f"http://{settings.web_host}:{settings.web_port}"
-    print(f"MS 주식 비서 UI: {url}  ({'모의 데이터' if settings.mock else '토스증권'})")
+    print(f"MS 자산 비서 UI: {url}  ({'모의 데이터' if settings.mock else '실데이터'})")
     uvicorn.run(create_app(settings), host=settings.web_host, port=settings.web_port, log_level="warning")
     return 0
 

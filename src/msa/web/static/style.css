@@ -13,7 +13,7 @@ body { margin: 0; background: var(--bg); color: var(--ink);
        border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 1; }
 .brand { font-weight: 700; font-size: 16px; }
 .badges { display: flex; gap: 8px; }
-.badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--bg); color: var(--muted); }
+.badge { white-space: nowrap; font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--bg); color: var(--muted); }
 .badge.warn { background: #fff4e5; color: #b25e00; }
 .badge.safe { background: #e8f7ee; color: #12813d; }
 .badge.live { background: #fdecee; color: #c11f2e; }
@@ -58,3 +58,24 @@ td .mkt.KR { background: var(--kr); } td .mkt.US { background: var(--us); }
 .error { background: #fdecee; color: #c11f2e; border-radius: 8px; padding: 12px 16px; }
 #history svg { width: 100%; height: auto; display: block; }
 #history .empty { color: var(--muted); padding: 24px 0; text-align: center; }
+
+/* --- 전체 자산 확장 --- */
+:root { --c-STOCK_KR: #3182f6; --c-STOCK_US: #8b5cf6; --c-CRYPTO: #f59e0b; --c-REAL_ESTATE: #10b981; --c-CASH: #64748b; --c-OTHER: #ec4899; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { white-space: nowrap; font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.chip::before { content: "●"; margin-right: 4px; color: #12a150; }
+.chip.bad::before { color: var(--up); }
+.warn { background: #fff4e5; color: #8a4b00; border-radius: 8px; padding: 10px 16px; }
+@media (prefers-color-scheme: dark) { .warn { background: #3a2a12; color: #ffb35c; } }
+.muted-legend { margin-top: 6px; font-size: 12px; color: var(--muted); }
+td .cls { font-size: 11px; padding: 1px 6px; border-radius: 4px; margin-right: 6px; color: #fff; }
+td .src { color: var(--muted); font-size: 11px; margin-left: 6px; }
+.mform { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; margin-bottom: 12px; }
+.mform label { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); gap: 4px; }
+.mform label.grow { flex: 1 1 180px; }
+.mform input, .mform select { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line);
+  border-radius: 8px; padding: 6px 8px; min-width: 110px; }
+.mbtns { display: flex; gap: 6px; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.link { border: none; background: none; color: var(--accent); padding: 2px 6px; }
+button.link.danger { color: var(--up); }

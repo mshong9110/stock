@@ -1,31 +1,21 @@
-"""SQLite 일별 스냅샷. 같은 날짜는 마지막 값으로 덮어씁니다."""
+"""SQLite 일별 전체 자산 스냅샷. 같은 날짜는 마지막 값으로 덮어씁니다."""
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from pathlib import Path
 
 from msa.portfolio.service import PortfolioView
 
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS daily_snapshot (
-    day TEXT NOT NULL,
-    source TEXT NOT NULL,
+CREATE TABLE IF NOT EXISTS daily_total (
+    day TEXT PRIMARY KEY,
     total_value_krw TEXT NOT NULL,
     total_cost_krw TEXT NOT NULL,
-    usd_krw TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    PRIMARY KEY (day, source)
-);
-CREATE TABLE IF NOT EXISTS position_snapshot (
-    day TEXT NOT NULL,
-    source TEXT NOT NULL,
-    symbol TEXT NOT NULL,
-    quantity TEXT NOT NULL,
-    last_price TEXT,
-    value_krw TEXT NOT NULL,
-    cost_krw TEXT NOT NULL,
-    PRIMARY KEY (day, source, symbol)
+    usd_krw TEXT,
+    by_class TEXT NOT NULL,
+    updated_at TEXT NOT NULL
 );
 """
 
@@ -34,37 +24,26 @@ class SnapshotStore:
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
         self.path = path
-        with self._conn() as c:
+        with sqlite3.connect(path) as c:
             c.executescript(SCHEMA)
 
-    def _conn(self) -> sqlite3.Connection:
-        return sqlite3.connect(self.path)
-
     def save(self, v: PortfolioView) -> None:
-        day = v.as_of.date().isoformat()
-        with self._conn() as c:
+        if not any(s.ok for s in v.sources):
+            return  # 모든 출처가 실패한 날은 저장하지 않음
+        by_class = {b.key: float(b.value_krw) for b in v.by_class}
+        with sqlite3.connect(self.path) as c:
             c.execute(
-                "INSERT OR REPLACE INTO daily_snapshot VALUES (?,?,?,?,?,?)",
-                (day, v.source, str(v.total_value_krw), str(v.total_cost_krw), str(v.usd_krw), v.as_of.isoformat()),
-            )
-            c.execute("DELETE FROM position_snapshot WHERE day=? AND source=?", (day, v.source))
-            c.executemany(
-                "INSERT INTO position_snapshot VALUES (?,?,?,?,?,?,?)",
-                [
-                    (day, v.source, p.symbol, str(p.quantity), str(p.last_price) if p.last_price is not None else None,
-                     str(p.value_krw), str(p.cost_krw))
-                    for p in v.positions
-                ],
+                "INSERT OR REPLACE INTO daily_total VALUES (?,?,?,?,?,?)",
+                (v.as_of.date().isoformat(), str(v.total_value_krw), str(v.total_cost_krw),
+                 str(v.usd_krw) if v.usd_krw is not None else None, json.dumps(by_class), v.as_of.isoformat()),
             )
 
-    def history(self, source: str, limit: int = 365) -> list[dict]:
-        with self._conn() as c:
+    def history(self, limit: int = 365) -> list[dict]:
+        with sqlite3.connect(self.path) as c:
             rows = c.execute(
-                "SELECT day, total_value_krw, total_cost_krw, usd_krw FROM daily_snapshot "
-                "WHERE source=? ORDER BY day DESC LIMIT ?",
-                (source, limit),
+                "SELECT day, total_value_krw, total_cost_krw, by_class FROM daily_total ORDER BY day DESC LIMIT ?", (limit,)
             ).fetchall()
         return [
-            {"day": d, "total_value_krw": float(v), "total_cost_krw": float(c_), "usd_krw": float(fx)}
-            for d, v, c_, fx in reversed(rows)
+            {"day": d, "total_value_krw": float(v), "total_cost_krw": float(c_), "by_class": json.loads(bc)}
+            for d, v, c_, bc in reversed(rows)
         ]

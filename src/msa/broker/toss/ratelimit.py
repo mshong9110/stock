@@ -87,7 +87,8 @@ def _limit_for(group: str, now: datetime | None = None) -> int:
 class RateLimiter:
     """그룹별 슬라이딩 윈도(1초) 리미터. 한 프로세스 안에서 공유합니다."""
 
-    def __init__(self, safety: float = 1.0, clock=time.monotonic, sleep=asyncio.sleep):
+    def __init__(self, safety: float = 1.0, clock=time.monotonic, sleep=asyncio.sleep, limits: dict[str, int] | None = None):
+        self._limits = limits  # 지정하면 토스 표 대신 이 한도 사용 (다른 거래소용)
         self._calls: dict[str, list[float]] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._safety = safety
@@ -97,7 +98,8 @@ class RateLimiter:
     async def acquire(self, group: str) -> None:
         lock = self._locks.setdefault(group, asyncio.Lock())
         async with lock:
-            limit = max(1, int(_limit_for(group) * self._safety))
+            base = self._limits.get(group, 1) if self._limits is not None else _limit_for(group)
+            limit = max(1, int(base * self._safety))
             while True:
                 now = self._clock()
                 window = [t for t in self._calls.get(group, []) if now - t < 1.0]
