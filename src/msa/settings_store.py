@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import re
 import os
 from pathlib import Path
 
@@ -15,9 +16,9 @@ from pydantic import BaseModel, Field, SecretStr
 
 from msa.config import Settings
 
-SECRET_FIELDS = {"toss_client_secret", "upbit_secret_key"}
+SECRET_FIELDS = {"toss_client_secret", "upbit_secret_key", "ecos_api_key"}
 FIELDS = ["toss_client_id", "toss_client_secret", "toss_account_seq", "upbit_access_key", "upbit_secret_key",
-          "usd_krw_fallback", "mock"]
+          "usd_krw_fallback", "mock", "ecos_api_key", "briefing_watchlist"]
 
 
 class SettingsUpdate(BaseModel):
@@ -30,6 +31,8 @@ class SettingsUpdate(BaseModel):
     upbit_secret_key: str | None = Field(default=None, max_length=500)
     usd_krw_fallback: str | None = Field(default=None, max_length=30)
     mock: bool | None = None
+    ecos_api_key: str | None = Field(default=None, max_length=200)
+    briefing_watchlist: str | None = Field(default=None, max_length=300)
 
 
 def _mask(v: str) -> str:
@@ -56,6 +59,13 @@ class SettingsStore:
                 if k == "usd_krw_fallback" and v:
                     float(v.replace(",", ""))
                     v = v.replace(",", "")
+                if k == "ecos_api_key" and v and not re.fullmatch(r"[A-Za-z0-9]{8,64}", v):
+                    raise ValueError("ECOS 인증키는 영문·숫자로만 이루어져 있습니다.")
+                if k == "briefing_watchlist" and v:
+                    syms = [x for x in v.replace(" ", ",").upper().split(",") if x]
+                    if len(syms) > 20 or not all(re.fullmatch(r"[A-Z0-9.\-]{1,15}", x) for x in syms):
+                        raise ValueError("관심 종목은 쉼표로 구분한 종목코드·티커 20개 이하로 입력하세요.")
+                    v = ",".join(dict.fromkeys(syms))
                 if v == "":
                     data.pop(k, None)
                     continue
@@ -101,6 +111,8 @@ class SettingsStore:
             "upbit_access_key": item("upbit_access_key", s.upbit_access_key),
             "upbit_secret_key": item("upbit_secret_key", s.upbit_secret_key.get_secret_value()),
             "usd_krw_fallback": item("usd_krw_fallback", str(s.usd_krw_fallback or "")),
+            "ecos_api_key": item("ecos_api_key", s.ecos_api_key.get_secret_value()),
+            "briefing_watchlist": item("briefing_watchlist", s.briefing_watchlist),
             "mock": s.mock,
             "trading_enabled": s.trading_enabled,
             "toss_enabled": s.toss_enabled,

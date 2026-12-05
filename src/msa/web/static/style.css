@@ -113,3 +113,35 @@ button.link.danger { color: var(--up); }
 @media (prefers-color-scheme: dark) { .okbox { background: #133022; color: #5fd08e; } }
 .foot { text-align: center; }
 [hidden] { display: none !important; }
+
+/* --- 시장 브리핑 --- */
+.card-head .push { margin-left: auto; }
+.mk-summary { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.mk-summary li { padding-left: 18px; position: relative; }
+.mk-summary li::before { content: ""; position: absolute; left: 2px; top: 7px; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.mk-summary li.t-good::before { background: #12a150; } .mk-summary li.t-bad::before { background: var(--up); } .mk-summary li.t-mid::before { background: #f59e0b; }
+.mk-group { font-size: 13px; color: var(--muted); margin: 16px 0 8px; font-weight: 600; }
+.mk-group:first-child { margin-top: 0; }
+.ind-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.ind { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.ind-label { font-size: 12px; color: var(--muted); }
+.ind-val { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ind-chg { font-size: 12px; font-variant-numeric: tabular-nums; }
+.ind .spark { width: 100%; height: 32px; margin: 4px 0; }
+.ind-desc { font-size: 11px; color: var(--muted); line-height: 1.4; }
+.ind-src { font-size: 11px; color: var(--muted); }
+.ind-src a, .rep a, .lnk { color: inherit; }
+.pill { font-size: 11px; padding: 1px 8px; border-radius: 999px; }
+.pill.good { background: #fdecee; color: #c11f2e; } .pill.bad { background: #e8f0fe; color: #1a5fd0; }
+@media (prefers-color-scheme: dark) { .pill.good { background: #3a1519; color: #ff7a84; } .pill.bad { background: #14284a; color: #7fb0ff; } }
+.dm { background: var(--bg); border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; }
+.reports { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.rep { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.rep-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+.rep ul { margin: 0; padding-left: 16px; display: grid; gap: 8px; }
+.rep li a { color: var(--ink); text-decoration: none; font-weight: 500; }
+.rep li a:hover { text-decoration: underline; }
+.rep-sum { font-size: 12px; color: var(--muted); line-height: 1.45; }
+.links { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.lnk { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; text-decoration: none; }
+.lnk:hover { border-color: var(--accent); }
