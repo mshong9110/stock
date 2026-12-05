@@ -12,6 +12,7 @@
   <div class="brand">MS 자산 비서</div>
   <nav class="tabs">
     <button type="button" data-view="dash" class="on">대시보드</button>
+    <button type="button" data-view="market">시장 브리핑</button>
     <button type="button" data-view="settings">연동 설정</button>
   </nav>
   <div class="badges">
@@ -133,6 +134,57 @@
   </section>
 </main>
 
+<main id="view-market" hidden>
+  <div id="mk-error" class="error" hidden></div>
+  <div id="mk-notes" class="warn" hidden></div>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>오늘의 시장 요약</h2>
+      <span class="muted" id="mk-asof"></span>
+      <button type="button" id="mk-refresh" class="push">다시 불러오기</button>
+    </div>
+    <ul id="mk-summary" class="mk-summary"><li class="muted">불러오는 중…</li></ul>
+    <p class="muted">아래 지표를 정해진 규칙으로 읽어 자동으로 만든 문장입니다. 투자 권유가 아닙니다.</p>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>주요 지표</h2><span class="muted">카드의 출처를 누르면 원 통계로 이동합니다</span></div>
+    <div id="mk-indicators"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>ETF·코인 추세</h2>
+      <span class="muted">200일 이동평균 위면 상승 추세 (자동매매 조사 문서의 '추세 필터' 규칙)</span>
+    </div>
+    <div id="mk-dm" class="dm" hidden></div>
+    <div class="table-wrap">
+      <table id="mk-etfs">
+        <thead><tr><th>종목</th><th class="num">현재가</th><th class="num">1개월</th><th class="num">3개월</th><th class="num">12개월</th><th class="num">200일선 대비</th><th>추세</th><th>최근 1년</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <form id="mk-watch" class="mform" autocomplete="off">
+      <label class="grow">관심 종목 (쉼표 구분, 비우면 기본 목록)<input name="briefing_watchlist" maxlength="300" placeholder="SPY, QQQ, EFA, IEF, 069500, BTC"></label>
+      <div class="mbtns"><button type="submit" class="primary">저장</button><button type="button" id="mk-watch-reset">기본 목록</button></div>
+      <div class="muted hint">미국 티커·국내 6자리 코드는 토스증권, BTC·ETH 등은 업비트 공개 시세로 계산합니다. 듀얼 모멘텀 신호는 SPY·EFA·IEF 가 목록에 있을 때 표시됩니다.</div>
+    </form>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>공신력 있는 기관의 최신 보고서</h2><span class="muted">제목·날짜·기관 제공 요약만 보여주며, 원문은 각 기관 사이트에서 봅니다</span></div>
+    <div id="mk-reports" class="reports"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>정기 보고서 바로가기</h2></div>
+    <div id="mk-links" class="links"></div>
+  </section>
+
+  <p class="muted foot">데이터 출처: FRED(세인트루이스 연준), 한국은행 ECOS, 토스증권, 업비트, 각 기관 공식 RSS. 각 통계의 저작권은 원 작성 기관에 있으며 개인 참고용으로만 표시합니다.</p>
+</main>
+
 <main id="view-settings" hidden>
   <div id="settings-msg" class="okbox" hidden></div>
 
@@ -198,6 +250,23 @@
       </div>
     </form>
     <ul class="steps" id="steps-upbit"></ul>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>한국은행 ECOS (선택)</h2><span class="conn" id="conn-ecos"></span>
+    </div>
+    <ol class="guide">
+      <li>한국은행 경제통계시스템(ecos.bok.or.kr) → Open API → 인증키 신청에서 무료 인증키를 받습니다.</li>
+      <li>아래에 붙여넣고 저장하면 시장 브리핑에 한국 기준금리가 표시됩니다.</li>
+    </ol>
+    <form class="mform" data-form="ecos" autocomplete="off">
+      <label class="grow">인증키<input name="ecos_api_key" type="password" placeholder="새로 입력할 때만"></label>
+      <div class="mbtns">
+        <button type="submit" class="primary">저장</button>
+        <button type="button" class="link danger" data-clear="ecos">키 지우기</button>
+      </div>
+    </form>
   </section>
 
   <p class="muted foot" id="storage-path"></p>

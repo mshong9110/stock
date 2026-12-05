@@ -246,12 +246,12 @@ function showView(v) {
   document.querySelectorAll("main[id^=view-]").forEach((m) => (m.hidden = m.id !== "view-" + v));
   document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
   if (v === "settings") loadSettings().catch(showSettingsError);
+  if (v === "market") loadMarket();
   if (location.hash !== "#" + v) history.replaceState(null, "", "#" + v);
   document.dispatchEvent(new CustomEvent("msa:view", { detail: v })); // 다른 화면 모듈(wealth.js 등)이 듣습니다
 }
 document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
 document.querySelectorAll("[data-goto]").forEach((b) => b.addEventListener("click", () => showView(b.dataset.goto)));
-if (location.hash === "#settings") showView("settings");
 
 // ---- 시세 조회 ----
 $("#quote-form").addEventListener("submit", async (ev) => {
@@ -297,6 +297,10 @@ function renderSettings(s) {
   f("upbit", "upbit_secret_key").value = "";
   f("upbit", "upbit_secret_key").placeholder = s.upbit_secret_key.set ? `저장됨 ${s.upbit_secret_key.value} (바꿀 때만 입력)` : "Secret Key";
   f("common", "usd_krw_fallback").value = s.usd_krw_fallback.value || "";
+  conn("#conn-ecos", s.ecos_api_key.set, s.ecos_api_key.source === "env" ? " (.env)" : "");
+  f("ecos", "ecos_api_key").value = "";
+  f("ecos", "ecos_api_key").placeholder = s.ecos_api_key.set ? `저장됨 ${s.ecos_api_key.value} (바꿀 때만 입력)` : "인증키";
+  $("#mk-watch [name=briefing_watchlist]").value = s.briefing_watchlist.value || "";
   $("#storage-path").textContent = "키 저장 위치: " + s.storage_path + " (이 PC 에만 저장되며 외부로 보내지 않습니다)";
 }
 async function loadSettings() { renderSettings(await api("/api/settings")); }
@@ -326,10 +330,12 @@ document.querySelectorAll("[data-form]").forEach((form) =>
 document.querySelectorAll("[data-clear]").forEach((b) =>
   b.addEventListener("click", async () => {
     const which = b.dataset.clear;
-    if (!window.confirm((which === "toss" ? "토스증권" : "업비트") + " 키를 지울까요?")) return;
-    const body = which === "toss"
-      ? { toss_client_id: "", toss_client_secret: "", toss_account_seq: "" }
-      : { upbit_access_key: "", upbit_secret_key: "" };
+    if (!window.confirm({ toss: "토스증권", upbit: "업비트", ecos: "한국은행 ECOS" }[which] + " 키를 지울까요?")) return;
+    const body = {
+      toss: { toss_client_id: "", toss_client_secret: "", toss_account_seq: "" },
+      upbit: { upbit_access_key: "", upbit_secret_key: "" },
+      ecos: { ecos_api_key: "" },
+    }[which];
     try { await saveSettings(body, "키를 지웠습니다."); } catch (e) { showSettingsError(e); }
   })
 );
@@ -359,3 +365,101 @@ $("#btn-ip").addEventListener("click", async () => {
   try { $("#ip-value").textContent = (await api("/api/public-ip")).ip; }
   catch (e) { $("#ip-value").textContent = "확인 실패"; showSettingsError(e); }
 });
+
+// ---- 시장 브리핑 ----
+const mk = { data: null, loading: false };
+
+function spark(vals, w = 120, h = 32, stroke = "var(--accent)") {
+  if (!vals || vals.length < 2) return "";
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (hi === lo) { hi += 1; lo -= 1; }
+  const pts = vals.map((v, i) => `${((i / (vals.length - 1)) * w).toFixed(1)},${(2 + (1 - (v - lo) / (hi - lo)) * (h - 4)).toFixed(1)}`).join(" ");
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${stroke}" stroke-width="1.5"/></svg>`;
+}
+const fmtInd = (x, v) => x.unit === "원" ? Number(v).toLocaleString("ko-KR", { maximumFractionDigits: 1 }) + "원"
+  : x.unit === "$" ? "$" + Number(v).toFixed(2)
+  : Number(v).toLocaleString("ko-KR", { minimumFractionDigits: x.unit === "pt" && v > 100 ? 0 : x.digits, maximumFractionDigits: x.unit === "pt" && v > 100 ? 1 : x.digits }) + (x.unit === "pt" ? "" : x.unit);
+const fmtChg = (x, c) => c == null ? "" : (c > 0 ? "+" : "") + (x.unit === "%" || x.unit === "%p" ? c.toFixed(x.digits) + "%p" : Number(c).toLocaleString("ko-KR", { maximumFractionDigits: 2 }));
+const safeUrl = (u) => (u && /^https?:\/\//.test(u) ? u : null);
+
+function renderMarket(d) {
+  $("#mk-asof").textContent = new Date(d.as_of).toLocaleString("ko-KR") + " 기준" + (d.mock ? " · 모의 데이터" : "");
+  const notes = [...d.notes, ...d.errors.map((e) => "불러오기 실패 · " + e)];
+  $("#mk-notes").hidden = !notes.length;
+  $("#mk-notes").innerHTML = notes.map(esc).join("<br>");
+  $("#mk-summary").innerHTML = d.summary.map((s) => `<li class="t-${s.tone}">${esc(s.text)}</li>`).join("")
+    || `<li class="muted">지표를 불러오지 못해 요약을 만들 수 없습니다.</li>`;
+
+  $("#mk-indicators").innerHTML = d.indicators.map((g) => `<h3 class="mk-group">${esc(g.group)}</h3>
+    <div class="ind-grid">${g.items.map((x) => {
+      const url = safeUrl(x.source_url);
+      return `<div class="ind" title="${esc(x.desc)}">
+        <div class="ind-label">${esc(x.label)}</div>
+        <div class="ind-val">${fmtInd(x, x.value)}</div>
+        <div class="ind-chg ${x.change > 0 ? "up" : x.change < 0 ? "down" : ""}">${x.change == null ? "&nbsp;" : esc(x.change_basis + " " + fmtChg(x, x.change))}</div>
+        ${spark(x.spark)}
+        <div class="ind-desc">${esc(x.desc)}</div>
+        <div class="ind-src">${url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(x.source)}</a>` : esc(x.source)} · ${esc(x.as_of)}</div>
+      </div>`; }).join("")}</div>`).join("") || `<div class="muted">표시할 지표가 없습니다.</div>`;
+
+  const p = (v) => v == null ? `<span class="muted">-</span>` : `<span class="${tone(v)}">${signed(v, pct)}</span>`;
+  const price = (e) => e.currency === "USD" ? "$" + Number(e.price).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : num(e.price, e.price < 100 ? 2 : 0) + "원";
+  $("#mk-etfs tbody").innerHTML = d.etfs.map((e) => e.error
+    ? `<tr><td><b>${esc(e.name)}</b><span class="sym">${esc(e.symbol)}</span></td><td colspan="7" class="muted">${esc(e.error)}</td></tr>`
+    : `<tr><td><b>${esc(e.name)}</b><span class="sym">${esc(e.symbol)}</span><span class="src">${esc(e.source)}</span></td>
+      <td class="num">${price(e)}</td><td class="num">${p(e.r1m)}</td><td class="num">${p(e.r3m)}</td><td class="num">${p(e.r12m)}</td>
+      <td class="num">${p(e.dist_ma)}</td>
+      <td>${e.above_ma == null ? `<span class="muted">데이터 부족</span>` : e.above_ma ? `<span class="pill good">상승</span>` : `<span class="pill bad">하락</span>`}</td>
+      <td>${spark(e.spark, 110, 26, e.above_ma === false ? "var(--down)" : "var(--up)")}</td></tr>`).join("")
+    || `<tr><td colspan="8" class="muted">관심 종목이 없습니다.</td></tr>`;
+
+  const dm = d.dual_momentum;
+  $("#mk-dm").hidden = !dm;
+  if (dm) $("#mk-dm").innerHTML = `<b>듀얼 모멘텀 이번 달 참고 신호: ${esc(dm.pick_name)} (${esc(dm.pick)})</b>
+    <div class="muted">${esc(dm.reason)}. 규칙만 계산해 보여줄 뿐 주문하지 않습니다.</div>`;
+
+  $("#mk-reports").innerHTML = d.reports.map((r) => `<div class="rep">
+    <div class="rep-head"><b>${esc(r.label)}</b>${safeUrl(r.url) ? `<a class="muted" href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">RSS</a>` : ""}</div>
+    ${r.error ? `<div class="muted">불러오지 못했습니다: ${esc(r.error)}</div>` : ""}
+    <ul>${r.items.map((it) => `<li>
+      ${safeUrl(it.link) ? `<a href="${esc(it.link)}" target="_blank" rel="noopener noreferrer">${esc(it.title)}</a>` : esc(it.title)}
+      <span class="muted">${esc(it.date || "")}</span>
+      ${it.summary ? `<div class="rep-sum">${esc(it.summary)}</div>` : ""}</li>`).join("")}</ul></div>`).join("");
+
+  $("#mk-links").innerHTML = d.links.map((l) => `<a class="lnk" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">
+    <b>${esc(l.label)}</b><span>${esc(l.org)}</span><span class="muted">${esc(l.note)}</span></a>`).join("");
+}
+
+async function loadMarket(force = false) {
+  if (mk.loading) return;
+  if (mk.data && !force) { renderMarket(mk.data); }
+  mk.loading = true;
+  const btn = $("#mk-refresh"); btn.disabled = true;
+  if (!mk.data || force) $("#mk-summary").innerHTML = `<li class="muted">불러오는 중… (처음에는 10~20초 걸릴 수 있어요)</li>`;
+  try {
+    mk.data = await api("/api/briefing" + (force ? "?refresh=true" : ""));
+    renderMarket(mk.data);
+    $("#mk-error").hidden = true;
+  } catch (e) {
+    $("#mk-error").hidden = false; $("#mk-error").textContent = "오류: " + e.message;
+  } finally { mk.loading = false; btn.disabled = false; }
+  if (!$("#mk-watch [name=briefing_watchlist]").dataset.loaded) {
+    try {
+      const s = await api("/api/settings");
+      const inp = $("#mk-watch [name=briefing_watchlist]");
+      inp.value = s.briefing_watchlist.value || ""; inp.dataset.loaded = "1";
+    } catch (_) {}
+  }
+}
+$("#mk-refresh").addEventListener("click", () => loadMarket(true));
+async function saveWatch(v) {
+  try {
+    await api("/api/settings", { method: "PUT", body: JSON.stringify({ briefing_watchlist: v }) });
+    await loadMarket(true);
+  } catch (e) { $("#mk-error").hidden = false; $("#mk-error").textContent = "오류: " + e.message; }
+}
+$("#mk-watch").addEventListener("submit", (ev) => { ev.preventDefault(); saveWatch(ev.target.briefing_watchlist.value.trim()); });
+$("#mk-watch-reset").addEventListener("click", () => { $("#mk-watch [name=briefing_watchlist]").value = ""; saveWatch(""); });
+
+// 주소의 #탭 으로 바로 열기 (모든 정의 뒤에 실행)
+if (location.hash === "#settings" || location.hash === "#market") showView(location.hash.slice(1));

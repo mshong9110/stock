@@ -9,6 +9,7 @@ from decimal import Decimal
 from msa.assets.manual import ManualAssetIn, ManualAssetStore, ManualSource
 from msa.assets.sources import StockBrokerSource
 from msa.config import Settings
+from msa.market.briefing import BriefingService
 from msa.portfolio.service import PortfolioService, PortfolioView
 from msa.portfolio.store import SnapshotStore
 from msa.settings_store import SettingsStore
@@ -136,6 +137,7 @@ class Runtime:
                 return Decimal(str(s.usd_krw_fallback)) if s.usd_krw_fallback else None
 
         self.sources = sources
+        self.briefing = BriefingService(s, lambda: getattr(self.stock_broker, "client", None))
         self.cache = PortfolioCache(PortfolioService(sources, fx), self.snapshots, self.view_listeners)
 
     # ---- 시세 조회 -------------------------------------------------------

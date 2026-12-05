@@ -86,6 +86,11 @@ def create_app(settings: Settings, sources=None, usd_krw=None, background: bool 
             raise HTTPException(422, "종목을 입력하세요")
         return await rt.quotes(syms)
 
+    # ---- 시장 브리핑 ------------------------------------------------------
+    @app.get("/api/briefing")
+    async def briefing(refresh: bool = False):
+        return await rt.briefing.get(force=refresh)
+
     # ---- 연동 설정 --------------------------------------------------------
     @app.get("/api/settings")
     async def get_settings():
