@@ -243,13 +243,12 @@ setInterval(() => { if (!document.hidden) load(); }, 60_000);
 
 // ---- 화면 전환 ----
 function showView(v) {
-  $("#view-dash").hidden = v !== "dash";
-  $("#view-settings").hidden = v !== "settings";
-  $("#view-market").hidden = v !== "market";
+  document.querySelectorAll("main[id^=view-]").forEach((m) => (m.hidden = m.id !== "view-" + v));
   document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
   if (v === "settings") loadSettings().catch(showSettingsError);
   if (v === "market") loadMarket();
   if (location.hash !== "#" + v) history.replaceState(null, "", "#" + v);
+  document.dispatchEvent(new CustomEvent("msa:view", { detail: v })); // 다른 화면 모듈(wealth.js 등)이 듣습니다
 }
 document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
 document.querySelectorAll("[data-goto]").forEach((b) => b.addEventListener("click", () => showView(b.dataset.goto)));

@@ -16,9 +16,9 @@ from pydantic import BaseModel, Field, SecretStr
 
 from msa.config import Settings
 
-SECRET_FIELDS = {"toss_client_secret", "upbit_secret_key", "ecos_api_key"}
+SECRET_FIELDS = {"toss_client_secret", "upbit_secret_key", "ecos_api_key", "molit_service_key"}
 FIELDS = ["toss_client_id", "toss_client_secret", "toss_account_seq", "upbit_access_key", "upbit_secret_key",
-          "usd_krw_fallback", "mock", "ecos_api_key", "briefing_watchlist"]
+          "usd_krw_fallback", "mock", "ecos_api_key", "briefing_watchlist", "molit_service_key"]
 
 
 class SettingsUpdate(BaseModel):
@@ -33,6 +33,7 @@ class SettingsUpdate(BaseModel):
     mock: bool | None = None
     ecos_api_key: str | None = Field(default=None, max_length=200)
     briefing_watchlist: str | None = Field(default=None, max_length=300)
+    molit_service_key: str | None = Field(default=None, max_length=500)
 
 
 def _mask(v: str) -> str:
@@ -113,6 +114,7 @@ class SettingsStore:
             "usd_krw_fallback": item("usd_krw_fallback", str(s.usd_krw_fallback or "")),
             "ecos_api_key": item("ecos_api_key", s.ecos_api_key.get_secret_value()),
             "briefing_watchlist": item("briefing_watchlist", s.briefing_watchlist),
+            "molit_service_key": item("molit_service_key", s.molit_service_key.get_secret_value()),
             "mock": s.mock,
             "trading_enabled": s.trading_enabled,
             "toss_enabled": s.toss_enabled,

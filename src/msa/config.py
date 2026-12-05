@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     upbit_access_key: str = Field(default="", alias="UPBIT_ACCESS_KEY")
     upbit_secret_key: SecretStr = Field(default=SecretStr(""), alias="UPBIT_SECRET_KEY")
 
+    # 공공데이터포털 서비스키 (국토교통부 아파트 매매 실거래가, 부동산 시세 자동 갱신용)
+    molit_service_key: SecretStr = Field(default=SecretStr(""), alias="MOLIT_SERVICE_KEY")
+
     # 토스증권 연동이 없을 때 미국 달러 자산 환산에 쓸 고정 환율
     usd_krw_fallback: float | None = Field(default=None, alias="MSA_USD_KRW")
 

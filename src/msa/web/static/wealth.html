@@ -1,0 +1,306 @@
+<!-- 자산 관리 확장 화면. wealth.js 가 불러와 대시보드 뒤에 붙입니다. -->
+
+<main id="view-trend" class="wview" hidden>
+  <section class="summary">
+    <div class="card big">
+      <div class="label">순자산 (총자산 - 부채)</div>
+      <div id="tr-net" class="value">-</div>
+      <div id="tr-net-sub" class="sub">-</div>
+    </div>
+    <div class="card">
+      <div class="label">이번 달 투자수익</div>
+      <div id="tr-month" class="value sm">-</div>
+      <div id="tr-month-sub" class="sub muted">-</div>
+    </div>
+    <div class="card">
+      <div class="label">최근 12개월 수익률</div>
+      <div id="tr-year" class="value sm">-</div>
+      <div id="tr-year-sub" class="sub muted">월별 수익률을 이어 붙인 값</div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>총자산 · 순자산 추이</h2>
+      <div class="filters" id="tr-range">
+        <button type="button" data-days="90">3개월</button>
+        <button type="button" data-days="180">6개월</button>
+        <button type="button" data-days="365" class="on">1년</button>
+        <button type="button" data-days="3650">전체</button>
+      </div>
+    </div>
+    <div class="chart" id="tr-line"></div>
+    <div class="row between">
+      <span class="muted">매일 한 번 자동 기록합니다 (프로그램이 켜져 있을 때). 지금 값을 바로 남기려면 버튼을 누르세요.</span>
+      <button type="button" id="tr-snap">지금 기록</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>월별 투자수익</h2>
+      <span class="muted">투자수익 = 총자산 증감 - 원금 증감 (입금·적립으로 늘어난 돈은 수익에서 뺍니다)</span>
+    </div>
+    <div class="chart" id="tr-bars"></div>
+    <div class="table-wrap">
+      <table id="tr-table" class="plain">
+        <thead><tr><th>월</th><th class="num">월말 총자산</th><th class="num">총자산 증감</th><th class="num">원금 증감</th>
+          <th class="num">투자수익</th><th class="num">수익률</th><th class="num">월말 순자산</th><th class="num">순자산 증감</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<main id="view-alloc" class="wview" hidden>
+  <section class="card">
+    <div class="card-head">
+      <h2>목표 비중</h2>
+      <span class="muted">합계가 100% 가 되도록 정하세요. 허용 범위를 벗어난 자산군은 빨간색으로 표시합니다.</span>
+    </div>
+    <form id="al-form" class="mform" autocomplete="off">
+      <div id="al-inputs" class="mform"></div>
+      <label>허용 범위 (±%p)<input name="band" inputmode="decimal" value="5"></label>
+      <label class="check"><input type="checkbox" name="exclude_real_estate"> 부동산 빼고 계산</label>
+      <div class="mbtns"><button type="submit" class="primary">저장</button></div>
+      <div class="hint"><b id="al-sum">합계 -</b> <span class="muted">부동산은 쉽게 사고팔 수 없으니, 금융자산끼리만 맞추려면 '부동산 빼고 계산'을 켜세요.</span></div>
+    </form>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>현재 vs 목표</h2>
+      <span id="al-status" class="badge">-</span>
+    </div>
+    <div id="al-bars" class="albars"></div>
+    <div class="legend muted-legend"><span><i class="sw now"></i>현재 비중</span><span><i class="sw tgt"></i>목표 비중</span></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>리밸런싱 금액</h2>
+      <form id="al-extra" class="row right">
+        <label class="inline">새로 넣을 돈<input name="extra" inputmode="decimal" placeholder="0" class="grow-input sm"></label>
+        <button type="submit">계산</button>
+      </form>
+    </div>
+    <div class="table-wrap">
+      <table id="al-table" class="plain">
+        <thead><tr><th>자산군</th><th class="num">현재 금액</th><th class="num">현재 비중</th><th class="num">목표</th>
+          <th class="num">차이</th><th class="num">목표 금액</th><th class="num">사고팔기</th><th class="num">새 돈만으로 매수</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="muted" id="al-note"></p>
+  </section>
+</main>
+
+<main id="view-debt" class="wview" hidden>
+  <section class="summary four">
+    <div class="card big">
+      <div class="label">순자산</div>
+      <div id="db-net" class="value">-</div>
+      <div id="db-net-sub" class="sub muted">-</div>
+    </div>
+    <div class="card"><div class="label">부채 합계</div><div id="db-debt" class="value sm">-</div><div id="db-ratio" class="sub muted">-</div></div>
+    <div class="card"><div class="label">월 상환액</div><div id="db-monthly" class="value sm">-</div><div class="sub muted">입력한 원리금 합계</div></div>
+    <div class="card"><div class="label">연 이자 (추정)</div><div id="db-interest" class="value sm">-</div><div class="sub muted">잔액 × 연이율</div></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>자산과 부채</h2></div>
+    <div id="db-bar" class="nwbar"></div>
+    <div id="db-legend" class="legend"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>부채</h2>
+      <span class="muted">대출, 세입자에게 받은 전세보증금, 이번 달 카드값 등. 내가 낸 전세보증금은 부채가 아니라 '직접 입력 자산'(현금·기타)으로 넣으세요.</span>
+    </div>
+    <form id="db-form" class="mform" autocomplete="off">
+      <input type="hidden" name="id">
+      <label>종류<select name="kind" required></select></label>
+      <label class="grow">이름<input name="name" required maxlength="100" placeholder="예: 우리은행 주담대"></label>
+      <label>남은 금액(원)<input name="balance" required inputmode="decimal" placeholder="320000000"></label>
+      <label>연이율 %(선택)<input name="rate" inputmode="decimal" placeholder="4.1"></label>
+      <label>월 상환액(선택)<input name="monthly_payment" inputmode="decimal" placeholder="1650000"></label>
+      <label>상환일(선택)<input name="pay_day" inputmode="numeric" placeholder="25"></label>
+      <label class="grow">메모(선택)<input name="note" maxlength="500"></label>
+      <div class="mbtns">
+        <button type="submit" class="primary">추가</button>
+        <button type="button" data-cancel hidden>취소</button>
+      </div>
+    </form>
+    <div class="table-wrap">
+      <table id="db-table" class="plain">
+        <thead><tr><th>종류</th><th>이름</th><th class="num">남은 금액</th><th class="num">연이율</th><th class="num">월 상환</th><th class="num">상환일</th><th>메모</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<main id="view-cash" class="wview" hidden>
+  <section class="summary four">
+    <div class="card big"><div class="label">연간 예상 수입 (세후)</div><div id="cf-net" class="value">-</div><div id="cf-gross" class="sub muted">-</div></div>
+    <div class="card"><div class="label">월 평균 (세후)</div><div id="cf-avg" class="value sm">-</div><div class="sub muted">배당·이자·월세</div></div>
+    <div class="card"><div class="label">원천징수 (추정)</div><div id="cf-tax" class="value sm">-</div><div class="sub muted">국내 15.4%, 미국 배당 15%</div></div>
+    <div class="card"><div class="label">연간 대출·카드 상환</div><div id="cf-debt" class="value sm">-</div><div class="sub muted">부채 탭의 월 상환액 기준</div></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>월별 현금흐름</h2>
+      <div class="row right">
+        <button type="button" class="link" data-year="-1">◀</button>
+        <b id="cf-year">-</b>
+        <button type="button" class="link" data-year="1">▶</button>
+      </div>
+    </div>
+    <div class="chart" id="cf-bars"></div>
+    <div id="cf-cal" class="cal"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>수입 일정</h2>
+      <span class="muted">1회 지급액(세전)과 지급 월을 넣으면 달력과 연간 수입을 계산합니다. 배당은 종목 공시를 참고해 넣으세요.</span>
+    </div>
+    <form id="cf-form" class="mform" autocomplete="off">
+      <input type="hidden" name="id">
+      <label>종류<select name="kind" required></select></label>
+      <label class="grow">이름<input name="name" required maxlength="100" list="cf-holdings" placeholder="예: 삼성전자, 정기예금, 오피스텔 월세"></label>
+      <label>종목코드(선택)<input name="symbol" maxlength="30" placeholder="005930"></label>
+      <label>통화<select name="currency"><option>KRW</option><option>USD</option></select></label>
+      <label>1회 지급액<input name="amount" required inputmode="decimal" placeholder="43320"></label>
+      <label>주기<select name="freq">
+        <option value="M">매월</option>
+        <option value="Q1">분기 (1·4·7·10월)</option>
+        <option value="Q2">분기 (2·5·8·11월)</option>
+        <option value="Q3" selected>분기 (3·6·9·12월)</option>
+        <option value="H">반기 (6·12월)</option>
+        <option value="Y">연 1회</option>
+        <option value="C">직접 고르기</option>
+      </select></label>
+      <label>지급일<input name="pay_day" inputmode="numeric" value="15"></label>
+      <label>세금<select name="tax_kind"></select></label>
+      <div class="months hint" id="cf-months"></div>
+      <label class="grow">메모(선택)<input name="note" maxlength="500"></label>
+      <div class="mbtns">
+        <button type="submit" class="primary">추가</button>
+        <button type="button" data-cancel hidden>취소</button>
+      </div>
+    </form>
+    <datalist id="cf-holdings"></datalist>
+    <div class="table-wrap">
+      <table id="cf-table" class="plain">
+        <thead><tr><th>종류</th><th>이름</th><th class="num">1회 지급액</th><th>지급 월</th><th class="num">연간(세전, 원)</th><th>세금</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<main id="view-tax" class="wview" hidden>
+  <div class="warn">아래 금액은 단순화한 <b>추정치</b>입니다. 실제 신고는 증권사 양도소득 계산서나 세무 전문가의 확인을 받으세요.</div>
+
+  <section class="card">
+    <div class="card-head"><h2>올해 입력값</h2><span class="muted" id="tx-year"></span></div>
+    <form id="tx-form" class="mform" autocomplete="off">
+      <label class="grow">올해 이미 실현한 해외주식 손익 (원, 손실은 -)<input name="realized_ytd" inputmode="decimal" placeholder="0"></label>
+      <label class="grow">현금흐름에 없는 다른 이자·배당 (원)<input name="other_fin_income" inputmode="decimal" placeholder="0"></label>
+      <div class="mbtns"><button type="submit" class="primary">저장하고 계산</button></div>
+      <div class="hint muted">실현손익은 증권사 앱의 '해외주식 양도소득' 화면에서 확인할 수 있습니다. 해가 바뀌면 0으로 돌아갑니다.</div>
+    </form>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>해외주식 양도소득세</h2><span class="muted">연 250만원 공제 후 22% (지방세 포함), 다음 해 5월 신고</span></div>
+    <div class="kv" id="tx-overseas"></div>
+    <div id="tx-room" class="okbox"></div>
+    <div class="table-wrap">
+      <table id="tx-pos" class="plain">
+        <thead><tr><th>미국 종목</th><th class="num">평가금액</th><th class="num">평가손익</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>배당 · 이자 소득세</h2><span class="muted">현금흐름 탭의 올해 예상 수입 기준</span></div>
+    <div class="kv" id="tx-div"></div>
+    <div class="gauge"><div id="tx-gauge"></div></div>
+    <div class="row between muted"><span>0원</span><span>금융소득 종합과세 기준 2,000만원</span></div>
+    <p id="tx-div-note" class="muted"></p>
+  </section>
+</main>
+
+<main id="view-re" class="wview" hidden>
+  <section class="card">
+    <div class="card-head"><h2>공공데이터포털 서비스키</h2><span class="conn" id="re-key-state"></span></div>
+    <ol class="guide">
+      <li><a href="https://www.data.go.kr/data/15126468/openapi.do" target="_blank" rel="noopener">국토교통부_아파트 매매 실거래가 상세 자료</a> 페이지에서 로그인 후 <b>활용신청</b>을 누릅니다 (자동 승인).</li>
+      <li>마이페이지 → 개발계정에서 <b>일반 인증키 (Decoding)</b> 를 복사해 아래에 붙여넣고 저장합니다. 승인 직후에는 1~2시간 뒤부터 동작할 수 있어요.</li>
+      <li>연결 테스트로 확인한 뒤, 아래에서 내 아파트를 찾아 연동합니다. 이후 <b>매주 자동으로</b> 시세를 갱신합니다.</li>
+    </ol>
+    <form id="re-key" class="mform" autocomplete="off">
+      <label class="grow">서비스키<input name="molit_service_key" type="password" placeholder="일반 인증키 (Decoding)"></label>
+      <div class="mbtns">
+        <button type="submit" class="primary">저장</button>
+        <button type="button" id="re-test">연결 테스트</button>
+        <button type="button" class="link danger" id="re-key-clear">키 지우기</button>
+      </div>
+    </form>
+    <ul class="steps" id="re-steps"></ul>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>연동된 부동산</h2>
+      <span class="muted" id="re-last"></span>
+      <button type="button" id="re-update-all" class="primary push">지금 모두 갱신</button>
+    </div>
+    <div class="table-wrap">
+      <table id="re-links" class="plain">
+        <thead><tr><th>자산</th><th>단지 · 지역</th><th class="num">전용면적</th><th class="num">지분</th><th class="num">추정 시세(1채)</th><th class="num">반영 평가금액</th><th>최근 거래 · 확인</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>아파트 연동하기</h2><span class="muted">대시보드의 '직접 입력 자산'에 부동산을 먼저 추가해 두세요.</span></div>
+    <form id="re-find" class="mform" autocomplete="off">
+      <label class="grow">시군구<input name="region" list="re-regions" placeholder="예: 강남구, 수원시 영통구, 성남시 분당구" required></label>
+      <div class="mbtns"><button type="submit">단지 불러오기</button></div>
+      <div class="hint muted">최근 3개월 동안 거래가 있었던 단지와 면적을 보여 줍니다.</div>
+    </form>
+    <datalist id="re-regions"></datalist>
+    <div class="table-wrap scroll" id="re-complex-wrap" hidden>
+      <input id="re-filter" class="grow-input" placeholder="단지 이름으로 거르기">
+      <table id="re-complex" class="plain">
+        <thead><tr><th>법정동</th><th>단지</th><th class="num">전용면적</th><th class="num">거래</th><th class="num">최근 거래가</th><th>거래일</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <form id="re-link" class="mform top-gap" autocomplete="off">
+      <label>대상 자산<select name="manual_id" required></select></label>
+      <label>시군구 코드<input name="lawd_cd" required pattern="\d{5}" inputmode="numeric" placeholder="11680"></label>
+      <label class="grow">단지 이름<input name="apt_name" required maxlength="100"></label>
+      <label>법정동(선택)<input name="umd_nm" maxlength="50"></label>
+      <label>전용면적 ㎡<input name="area" required inputmode="decimal"></label>
+      <label>면적 범위 ±㎡<input name="area_tol" inputmode="decimal" value="3"></label>
+      <label>내 지분<input name="share" inputmode="decimal" value="1" title="공동명의 절반이면 0.5"></label>
+      <label>찾을 기간(개월)<input name="months" inputmode="numeric" value="6"></label>
+      <label>최근 몇 건<input name="sample" inputmode="numeric" value="3"></label>
+      <div class="mbtns">
+        <button type="button" id="re-preview">미리보기</button>
+        <button type="submit" class="primary">연동 저장</button>
+      </div>
+      <div class="hint muted">시세 = 조건에 맞는 최근 거래 n건의 중앙값 × 지분. 해제(취소)된 거래는 뺍니다.</div>
+    </form>
+    <div id="re-preview-out"></div>
+  </section>
+</main>
