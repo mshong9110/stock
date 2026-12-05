@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MS 주식 비서 · 포트폴리오</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">MS 주식 비서</div>
+  <div class="badges">
+    <span id="badge-source" class="badge">-</span>
+    <span id="badge-trading" class="badge">-</span>
+  </div>
+  <div class="actions">
+    <span id="asof" class="muted"></span>
+    <button id="refresh" type="button">새로고침</button>
+  </div>
+</header>
+
+<main>
+  <div id="error" class="error" hidden></div>
+
+  <section class="summary">
+    <div class="card big">
+      <div class="label">총 평가금액</div>
+      <div id="total-value" class="value">-</div>
+      <div id="total-pl" class="sub">-</div>
+    </div>
+    <div class="card">
+      <div class="label">투자원금</div>
+      <div id="total-cost" class="value sm">-</div>
+      <div class="sub muted">미국 종목은 현재 환율로 환산</div>
+    </div>
+    <div class="card">
+      <div class="label">USD/KRW 매매기준율</div>
+      <div id="fx" class="value sm">-</div>
+      <div class="sub muted">원화 환산에 사용</div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>시장별 비중</h2>
+    </div>
+    <div id="market-bar" class="stackbar" role="img" aria-label="국내·미국 비중"></div>
+    <div id="market-legend" class="legend"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>평가금액 추이</h2>
+      <span class="muted">하루 한 번 저장된 스냅샷 기준</span>
+    </div>
+    <div id="history"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>보유 종목</h2>
+      <div class="filters" role="tablist">
+        <button data-filter="ALL" class="on" type="button">전체</button>
+        <button data-filter="KR" type="button">국내</button>
+        <button data-filter="US" type="button">미국</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table id="positions">
+        <thead>
+          <tr>
+            <th data-sort="name">종목</th>
+            <th data-sort="quantity" class="num">수량</th>
+            <th data-sort="avg_price" class="num">평균가</th>
+            <th data-sort="last_price" class="num">현재가</th>
+            <th data-sort="value_krw" class="num">평가금액(원)</th>
+            <th data-sort="pl_krw" class="num">손익(원)</th>
+            <th data-sort="pl_rate" class="num">수익률</th>
+            <th data-sort="weight" class="num">비중</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

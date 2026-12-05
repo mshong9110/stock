@@ -3,6 +3,7 @@
     msa check                 연결 점검 (토큰 발급, 계좌, 시세)
     msa quote 005930 AAPL     현재가
     msa holdings              보유 종목
+    msa serve [--mock]        localhost 웹 UI (http://127.0.0.1:8765)
 """
 
 from __future__ import annotations
@@ -80,6 +81,24 @@ async def _run(args) -> int:
         await gw.aclose()
 
 
+def cmd_serve(args) -> int:
+    import uvicorn
+
+    from msa.web.app import create_app
+
+    settings = load_settings()
+    if args.mock:
+        settings.mock = True
+    if not settings.mock:
+        settings.require_credentials()
+    if settings.web_host not in ("127.0.0.1", "localhost"):
+        print(f"경고: {settings.web_host} 로 열면 같은 네트워크의 다른 기기에서도 접속할 수 있습니다.", file=sys.stderr)
+    url = f"http://{settings.web_host}:{settings.web_port}"
+    print(f"MS 주식 비서 UI: {url}  ({'모의 데이터' if settings.mock else '토스증권'})")
+    uvicorn.run(create_app(settings), host=settings.web_host, port=settings.web_port, log_level="warning")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="msa", description="MS 주식 비서")
     ap.add_argument("-v", "--verbose", action="store_true")
@@ -88,9 +107,13 @@ def main(argv: list[str] | None = None) -> int:
     q = sub.add_parser("quote", help="현재가 조회")
     q.add_argument("symbols", nargs="+")
     sub.add_parser("holdings", help="보유 종목 조회")
+    sv = sub.add_parser("serve", help="localhost 웹 UI 실행")
+    sv.add_argument("--mock", action="store_true", help="API 키 없이 모의 데이터로 실행")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING)
     try:
+        if args.cmd == "serve":
+            return cmd_serve(args)
         return asyncio.run(_run(args))
     except RuntimeError as e:
         print(f"오류: {e}", file=sys.stderr)

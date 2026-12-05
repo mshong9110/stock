@@ -26,6 +26,9 @@ class BrokerGateway:
     async def get_portfolio(self) -> PortfolioSnapshot:
         return await self.broker.get_portfolio()
 
+    async def get_usd_krw(self):
+        return await self.broker.get_usd_krw()
+
     async def place_order(self, order: OrderRequest) -> dict:
         if not self.settings.trading_enabled:
             raise TradingDisabledError(
@@ -39,6 +42,11 @@ class BrokerGateway:
 
 
 def build_gateway(settings: Settings) -> BrokerGateway:
+    if settings.mock:
+        from msa.broker.mock import MockBroker
+
+        return BrokerGateway(MockBroker(), settings)
+
     from msa.broker.toss.adapter import TossBroker
     from msa.broker.toss.client import TossClient
 

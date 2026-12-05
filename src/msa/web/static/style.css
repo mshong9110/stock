@@ -1,0 +1,60 @@
+:root {
+  --bg: #f6f7f9; --card: #fff; --ink: #191f28; --muted: #6b7684; --line: #e5e8eb;
+  --up: #e42939; --down: #2272eb; --kr: #3182f6; --us: #8b5cf6; --accent: #3182f6;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #101215; --card: #1b1e23; --ink: #e9ecef; --muted: #8b95a1; --line: #2c3036;
+          --up: #ff5b65; --down: #4f95ff; --kr: #4f95ff; --us: #a78bfa; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+       font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+.top { display: flex; align-items: center; gap: 16px; padding: 14px 24px; background: var(--card);
+       border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 1; }
+.brand { font-weight: 700; font-size: 16px; }
+.badges { display: flex; gap: 8px; }
+.badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--bg); color: var(--muted); }
+.badge.warn { background: #fff4e5; color: #b25e00; }
+.badge.safe { background: #e8f7ee; color: #12813d; }
+.badge.live { background: #fdecee; color: #c11f2e; }
+@media (prefers-color-scheme: dark) {
+  .badge.warn { background: #3a2a12; color: #ffb35c; } .badge.safe { background: #133022; color: #5fd08e; }
+  .badge.live { background: #3a1519; color: #ff7a84; }
+}
+.actions { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--ink);
+         border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+main { max-width: 1120px; margin: 0 auto; padding: 24px; display: grid; gap: 16px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+.card-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; }
+.card-head h2 { font-size: 15px; margin: 0; }
+.summary { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 16px; }
+@media (max-width: 760px) { .summary { grid-template-columns: 1fr; } }
+.label { color: var(--muted); font-size: 13px; }
+.value { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.value.sm { font-size: 22px; }
+.sub { font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); font-size: 12px; }
+.up { color: var(--up); } .down { color: var(--down); }
+.stackbar { display: flex; height: 28px; border-radius: 8px; overflow: hidden; background: var(--bg); }
+.stackbar > div { height: 100%; }
+.legend { display: flex; gap: 24px; margin-top: 10px; flex-wrap: wrap; }
+.legend .dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.filters { margin-left: auto; display: flex; gap: 4px; }
+.filters button { padding: 4px 10px; font-size: 13px; }
+.filters button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 10px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { color: var(--muted); font-weight: 500; font-size: 12px; text-align: left; cursor: pointer; user-select: none; }
+th.sorted::after { content: " ▾"; } th.sorted.asc::after { content: " ▴"; }
+.num { text-align: right; }
+td .sym { color: var(--muted); font-size: 12px; margin-left: 6px; }
+td .mkt { font-size: 11px; padding: 1px 6px; border-radius: 4px; margin-right: 6px; color: #fff; }
+td .mkt.KR { background: var(--kr); } td .mkt.US { background: var(--us); }
+.wbar { display: inline-block; width: 48px; height: 6px; background: var(--bg); border-radius: 3px; margin-left: 8px; vertical-align: middle; }
+.wbar > i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+.error { background: #fdecee; color: #c11f2e; border-radius: 8px; padding: 12px 16px; }
+#history svg { width: 100%; height: auto; display: block; }
+#history .empty { color: var(--muted); padding: 24px 0; text-align: center; }

@@ -18,6 +18,14 @@ class Settings(BaseSettings):
 
     data_dir: Path = Field(default=Path("./var"), alias="MSA_DATA_DIR")
     trading_enabled: bool = Field(default=False, alias="MSA_TRADING_ENABLED")
+    mock: bool = Field(default=False, alias="MSA_MOCK")  # true: API 키 없이 모의 데이터로 실행
+
+    web_host: str = Field(default="127.0.0.1", alias="MSA_WEB_HOST")
+    web_port: int = Field(default=8765, alias="MSA_WEB_PORT")
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "msa.sqlite3"
 
     @property
     def token_cache_path(self) -> Path:
