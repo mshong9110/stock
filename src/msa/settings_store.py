@@ -16,9 +16,10 @@ from pydantic import BaseModel, Field, SecretStr
 
 from msa.config import Settings
 
-SECRET_FIELDS = {"toss_client_secret", "upbit_secret_key", "ecos_api_key", "molit_service_key"}
+SECRET_FIELDS = {"toss_client_secret", "upbit_secret_key", "ecos_api_key", "molit_service_key", "anthropic_api_key"}
 FIELDS = ["toss_client_id", "toss_client_secret", "toss_account_seq", "upbit_access_key", "upbit_secret_key",
-          "usd_krw_fallback", "mock", "ecos_api_key", "briefing_watchlist", "molit_service_key"]
+          "usd_krw_fallback", "mock", "ecos_api_key", "briefing_watchlist", "molit_service_key",
+          "anthropic_api_key", "anthropic_model"]
 
 
 class SettingsUpdate(BaseModel):
@@ -34,6 +35,8 @@ class SettingsUpdate(BaseModel):
     ecos_api_key: str | None = Field(default=None, max_length=200)
     briefing_watchlist: str | None = Field(default=None, max_length=300)
     molit_service_key: str | None = Field(default=None, max_length=500)
+    anthropic_api_key: str | None = Field(default=None, max_length=300)
+    anthropic_model: str | None = Field(default=None, max_length=80)
 
 
 def _mask(v: str) -> str:
@@ -67,6 +70,10 @@ class SettingsStore:
                     if len(syms) > 20 or not all(re.fullmatch(r"[A-Z0-9.\-]{1,15}", x) for x in syms):
                         raise ValueError("관심 종목은 쉼표로 구분한 종목코드·티커 20개 이하로 입력하세요.")
                     v = ",".join(dict.fromkeys(syms))
+                if k == "anthropic_api_key" and v and not re.fullmatch(r"sk-ant-[A-Za-z0-9_\-]{10,250}", v):
+                    raise ValueError("Claude API 키는 sk-ant- 로 시작합니다. Anthropic Console 에서 복사한 키를 붙여넣으세요.")
+                if k == "anthropic_model" and v and not re.fullmatch(r"claude-[a-z0-9.\-]{2,60}", v):
+                    raise ValueError("모델 이름 형식이 맞지 않습니다 (예: claude-opus-5-5).")
                 if v == "":
                     data.pop(k, None)
                     continue
@@ -115,6 +122,9 @@ class SettingsStore:
             "ecos_api_key": item("ecos_api_key", s.ecos_api_key.get_secret_value()),
             "briefing_watchlist": item("briefing_watchlist", s.briefing_watchlist),
             "molit_service_key": item("molit_service_key", s.molit_service_key.get_secret_value()),
+            "anthropic_api_key": item("anthropic_api_key", s.anthropic_api_key.get_secret_value()),
+            "anthropic_model": item("anthropic_model", s.anthropic_model),
+            "claude_enabled": bool(s.anthropic_api_key.get_secret_value()),
             "mock": s.mock,
             "trading_enabled": s.trading_enabled,
             "toss_enabled": s.toss_enabled,
