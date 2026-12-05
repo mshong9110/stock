@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Protocol
 
 from msa.broker.models import Account, OrderRequest, PortfolioSnapshot, Quote
@@ -15,6 +16,10 @@ class BrokerAdapter(Protocol):
     async def get_quotes(self, symbols: list[str]) -> list[Quote]: ...
 
     async def get_portfolio(self) -> PortfolioSnapshot: ...
+
+    async def get_usd_krw(self) -> Decimal:
+        """원화 환산용 USD/KRW 매매기준율."""
+        ...
 
     async def place_order(self, order: OrderRequest) -> dict: ...
 

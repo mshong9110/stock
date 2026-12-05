@@ -84,6 +84,13 @@ class TossBroker:
             holdings=holdings,
         )
 
+    async def get_usd_krw(self) -> Decimal:
+        d = await self.client.get_exchange_rate("USD", "KRW")
+        rate = _dec(d.get("midRate")) or _dec(d.get("rate"))
+        if rate is None:
+            raise RuntimeError("환율 응답에 midRate/rate 가 없습니다.")
+        return rate
+
     async def place_order(self, order: OrderRequest) -> dict:
         await self.ensure_account()
         # 주문 요청 본문 필드명은 4단계(실주문)에서 공식 OrderApi 문서와 대조 후 확정합니다.

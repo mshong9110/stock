@@ -146,8 +146,11 @@ class TossClient:
     async def get_orderbook(self, symbol: str) -> dict:
         return await self.request("GET", "/api/v1/orderbook", params={"symbol": symbol})
 
-    async def get_exchange_rate(self, **params) -> Any:
-        return await self.request("GET", "/api/v1/exchange-rate", params=params)
+    async def get_exchange_rate(self, base: str = "USD", quote: str = "KRW", date_time: str | None = None) -> dict:
+        """rate(매수 환율), midRate(매매기준율), validFrom/validUntil 등을 반환."""
+        return await self.request(
+            "GET", "/api/v1/exchange-rate", params={"baseCurrency": base, "quoteCurrency": quote, "dateTime": date_time}
+        )
 
     async def get_buying_power(self, **params) -> Any:
         return await self.request("GET", "/api/v1/buying-power", params=params, account=True)

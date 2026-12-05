@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MS 자산 비서</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/wealth.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">MS 자산 비서</div>
+  <nav class="tabs">
+    <button type="button" data-view="dash" class="on">대시보드</button>
+    <button type="button" data-view="market">시장 브리핑</button>
+    <button type="button" data-view="settings">연동 설정</button>
+  </nav>
+  <div class="badges">
+    <span id="badge-source" class="badge">-</span>
+    <span id="badge-trading" class="badge">-</span>
+  </div>
+  <div id="source-chips" class="chips"></div>
+  <div class="actions">
+    <span id="asof" class="muted"></span>
+    <button id="refresh" type="button">새로고침</button>
+  </div>
+</header>
+
+<main id="view-dash">
+  <div id="error" class="error" hidden></div>
+  <div id="onboard" class="card onboard" hidden>
+    <h2>시작하기</h2>
+    <p>아직 연결된 계좌가 없습니다. 토스증권·업비트 키를 넣거나, 모의 데이터로 먼저 둘러볼 수 있어요. 부동산 같은 자산은 키 없이 아래에서 바로 입력할 수 있습니다.</p>
+    <div class="row">
+      <button type="button" class="primary" data-goto="settings">연동 설정하기</button>
+      <button type="button" id="onboard-mock">모의 데이터로 둘러보기</button>
+    </div>
+  </div>
+  <div id="warnings" class="warn" hidden></div>
+
+  <section class="summary">
+    <div class="card big">
+      <div class="label">총자산</div>
+      <div id="total-value" class="value">-</div>
+      <div id="total-pl" class="sub">-</div>
+    </div>
+    <div class="card">
+      <div class="label">투자원금</div>
+      <div id="total-cost" class="value sm">-</div>
+      <div class="sub muted">원금을 입력한 자산만 합산</div>
+    </div>
+    <div class="card">
+      <div class="label">USD/KRW</div>
+      <div id="fx" class="value sm">-</div>
+      <div class="sub muted">달러 자산 원화 환산에 사용</div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>자산군 비중</h2></div>
+    <div id="class-bar" class="stackbar" role="img" aria-label="자산군 비중"></div>
+    <div id="class-legend" class="legend"></div>
+    <div id="source-legend" class="legend muted-legend"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>총자산 추이</h2>
+      <span class="muted">하루 한 번 저장된 스냅샷 기준</span>
+    </div>
+    <div id="history"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>시세 조회</h2>
+      <span class="muted">국내 6자리 코드, 미국 티커, 코인 심볼을 쉼표로 구분 (예: 005930, AAPL, BTC)</span>
+    </div>
+    <form id="quote-form" class="row">
+      <input name="q" class="grow-input" placeholder="005930, AAPL, BTC" maxlength="200" autocomplete="off">
+      <button type="submit" class="primary">조회</button>
+    </form>
+    <div id="quote-result" class="quote-grid"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>보유 자산</h2>
+      <div id="filters" class="filters"></div>
+    </div>
+    <div class="table-wrap">
+      <table id="positions">
+        <thead>
+          <tr>
+            <th data-sort="name">자산</th>
+            <th data-sort="quantity" class="num">수량</th>
+            <th data-sort="avg_price" class="num">평균가</th>
+            <th data-sort="last_price" class="num">현재가</th>
+            <th data-sort="value_krw" class="num">평가금액(원)</th>
+            <th data-sort="pl_krw" class="num">손익(원)</th>
+            <th data-sort="pl_rate" class="num">수익률</th>
+            <th data-sort="weight" class="num">비중</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card" id="manual">
+    <div class="card-head">
+      <h2>직접 입력 자산</h2>
+      <span class="muted">부동산, 예금, 금 등 연동이 없는 자산. 시세가 바뀌면 평가금액을 고쳐 주세요.</span>
+    </div>
+    <form id="manual-form" class="mform" autocomplete="off">
+      <input type="hidden" name="id">
+      <label>자산군<select name="asset_class" required></select></label>
+      <label class="grow">이름<input name="name" required maxlength="100" placeholder="예: 서울 아파트"></label>
+      <label>통화<select name="currency"><option>KRW</option><option>USD</option></select></label>
+      <label>평가금액<input name="value" required inputmode="decimal" placeholder="850000000"></label>
+      <label>원금(선택)<input name="cost" inputmode="decimal" placeholder="720000000"></label>
+      <label class="grow">메모(선택)<input name="note" maxlength="500"></label>
+      <div class="mbtns">
+        <button type="submit" class="primary">추가</button>
+        <button type="button" id="manual-cancel" hidden>취소</button>
+      </div>
+    </form>
+    <div class="table-wrap">
+      <table id="manual-table">
+        <thead><tr><th>자산군</th><th>이름</th><th class="num">평가금액</th><th class="num">원금</th><th>메모</th><th>수정일</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<main id="view-market" hidden>
+  <div id="mk-error" class="error" hidden></div>
+  <div id="mk-notes" class="warn" hidden></div>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>오늘의 시장 요약</h2>
+      <span class="muted" id="mk-asof"></span>
+      <button type="button" id="mk-refresh" class="push">다시 불러오기</button>
+    </div>
+    <ul id="mk-summary" class="mk-summary"><li class="muted">불러오는 중…</li></ul>
+    <p class="muted">아래 지표를 정해진 규칙으로 읽어 자동으로 만든 문장입니다. 투자 권유가 아닙니다.</p>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>주요 지표</h2><span class="muted">카드의 출처를 누르면 원 통계로 이동합니다</span></div>
+    <div id="mk-indicators"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>ETF·코인 추세</h2>
+      <span class="muted">200일 이동평균 위면 상승 추세 (자동매매 조사 문서의 '추세 필터' 규칙)</span>
+    </div>
+    <div id="mk-dm" class="dm" hidden></div>
+    <div class="table-wrap">
+      <table id="mk-etfs">
+        <thead><tr><th>종목</th><th class="num">현재가</th><th class="num">1개월</th><th class="num">3개월</th><th class="num">12개월</th><th class="num">200일선 대비</th><th>추세</th><th>최근 1년</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <form id="mk-watch" class="mform" autocomplete="off">
+      <label class="grow">관심 종목 (쉼표 구분, 비우면 기본 목록)<input name="briefing_watchlist" maxlength="300" placeholder="SPY, QQQ, EFA, IEF, 069500, BTC"></label>
+      <div class="mbtns"><button type="submit" class="primary">저장</button><button type="button" id="mk-watch-reset">기본 목록</button></div>
+      <div class="muted hint">미국 티커·국내 6자리 코드는 토스증권, BTC·ETH 등은 업비트 공개 시세로 계산합니다. 듀얼 모멘텀 신호는 SPY·EFA·IEF 가 목록에 있을 때 표시됩니다.</div>
+    </form>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>공신력 있는 기관의 최신 보고서</h2><span class="muted">제목·날짜·기관 제공 요약만 보여주며, 원문은 각 기관 사이트에서 봅니다</span></div>
+    <div id="mk-reports" class="reports"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>정기 보고서 바로가기</h2></div>
+    <div id="mk-links" class="links"></div>
+  </section>
+
+  <p class="muted foot">데이터 출처: FRED(세인트루이스 연준), 한국은행 ECOS, 토스증권, 업비트, 각 기관 공식 RSS. 각 통계의 저작권은 원 작성 기관에 있으며 개인 참고용으로만 표시합니다.</p>
+</main>
+
+<main id="view-settings" hidden>
+  <div id="settings-msg" class="okbox" hidden></div>
+
+  <section class="card">
+    <div class="card-head"><h2>공통</h2></div>
+    <div class="setrow">
+      <label class="switch"><input type="checkbox" id="set-mock"><span></span></label>
+      <div><b>모의 데이터 모드</b><div class="muted">켜면 실제 계좌 대신 예시 데이터를 보여줍니다. 직접 입력 자산도 별도 저장소를 씁니다.</div></div>
+    </div>
+    <div class="setrow">
+      <span class="badge" id="set-trading">-</span>
+      <div><b>실주문</b><div class="muted">안전을 위해 화면에서는 켤 수 없습니다. 리스크 한도를 정한 뒤 별도로 켭니다.</div></div>
+    </div>
+    <div class="setrow">
+      <button type="button" id="btn-ip">내 공인 IP 확인</button>
+      <div><b id="ip-value">-</b><div class="muted">토스증권·업비트의 허용 IP 에 등록할 주소입니다. 확인할 때 api.ipify.org 에 요청합니다.</div></div>
+    </div>
+    <form class="mform" data-form="common">
+      <label>USD/KRW 고정 환율 (선택)<input name="usd_krw_fallback" inputmode="decimal" placeholder="1400"></label>
+      <div class="mbtns"><button type="submit">저장</button></div>
+      <div class="muted hint">토스증권을 연동하지 않았을 때 달러 자산 환산에 씁니다.</div>
+    </form>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>토스증권</h2><span class="conn" id="conn-toss"></span>
+    </div>
+    <ol class="guide">
+      <li>토스증권 웹(WTS) 로그인 → 설정 → Open API 에서 Client ID 와 Client Secret 을 발급합니다.</li>
+      <li>같은 화면의 허용 IP 에 위에서 확인한 공인 IP 를 등록합니다.</li>
+      <li>아래에 붙여넣고 저장한 뒤 연결 테스트를 누릅니다.</li>
+    </ol>
+    <form class="mform" data-form="toss" autocomplete="off">
+      <label class="grow">Client ID<input name="toss_client_id" placeholder="tsck_live_..."></label>
+      <label class="grow">Client Secret<input name="toss_client_secret" type="password" placeholder="새로 입력할 때만"></label>
+      <label>계좌 번호 (선택)<input name="toss_account_seq" inputmode="numeric" placeholder="비우면 자동"></label>
+      <div class="mbtns">
+        <button type="submit" class="primary">저장</button>
+        <button type="button" data-test="toss">연결 테스트</button>
+        <button type="button" class="link danger" data-clear="toss">키 지우기</button>
+      </div>
+    </form>
+    <ul class="steps" id="steps-toss"></ul>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>업비트</h2><span class="conn" id="conn-upbit"></span>
+    </div>
+    <ol class="guide">
+      <li>업비트 → 마이페이지 → Open API 관리에서 키를 발급합니다. 권한은 <b>자산조회만</b> 체크하세요 (주문·출금 권한 불필요).</li>
+      <li>허용 IP 에 공인 IP 를 등록합니다.</li>
+      <li>아래에 붙여넣고 저장한 뒤 연결 테스트를 누릅니다.</li>
+    </ol>
+    <form class="mform" data-form="upbit" autocomplete="off">
+      <label class="grow">Access Key<input name="upbit_access_key"></label>
+      <label class="grow">Secret Key<input name="upbit_secret_key" type="password" placeholder="새로 입력할 때만"></label>
+      <div class="mbtns">
+        <button type="submit" class="primary">저장</button>
+        <button type="button" data-test="upbit">연결 테스트</button>
+        <button type="button" class="link danger" data-clear="upbit">키 지우기</button>
+      </div>
+    </form>
+    <ul class="steps" id="steps-upbit"></ul>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>한국은행 ECOS (선택)</h2><span class="conn" id="conn-ecos"></span>
+    </div>
+    <ol class="guide">
+      <li>한국은행 경제통계시스템(ecos.bok.or.kr) → Open API → 인증키 신청에서 무료 인증키를 받습니다.</li>
+      <li>아래에 붙여넣고 저장하면 시장 브리핑에 한국 기준금리가 표시됩니다.</li>
+    </ol>
+    <form class="mform" data-form="ecos" autocomplete="off">
+      <label class="grow">인증키<input name="ecos_api_key" type="password" placeholder="새로 입력할 때만"></label>
+      <div class="mbtns">
+        <button type="submit" class="primary">저장</button>
+        <button type="button" class="link danger" data-clear="ecos">키 지우기</button>
+      </div>
+    </form>
+  </section>
+
+  <p class="muted foot" id="storage-path"></p>
+</main>
+<script src="/static/app.js"></script>
+<script src="/static/wealth.js"></script>
+</body>
+</html>
