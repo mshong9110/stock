@@ -113,7 +113,7 @@ function renderPositions() {
       <td class="num ${tone(p.pl_rate)}">${signed(p.pl_rate, pct)}</td>
       <td class="num">${pct(p.weight)}<span class="wbar"><i style="width:${Math.min(100, Number(p.weight) * 100)}%;background:${color(p.asset_class)}"></i></span></td>
     </tr>`)
-    .join("") || `<tr><td colspan="8" class="muted" style="text-align:center">자산이 없습니다. 아래에서 직접 입력하거나 .env 에 연동 키를 넣어 주세요.</td></tr>`;
+    .join("") || `<tr><td colspan="8" class="muted" style="text-align:center">자산이 없습니다. 아래에서 직접 입력하거나 연동 설정에서 키를 넣어 주세요.</td></tr>`;
   document.querySelectorAll("#positions th").forEach((th) => {
     th.classList.toggle("sorted", th.dataset.sort === state.sort);
     th.classList.toggle("asc", th.dataset.sort === state.sort && state.asc);
@@ -232,5 +232,130 @@ document.querySelectorAll("#positions th").forEach((th) =>
 );
 $("#refresh").addEventListener("click", () => load(true));
 
-loadStatus().then(() => { fillForm(null); loadManual(); load(); }).catch(showError);
+async function boot() {
+  await loadStatus();
+  $("#onboard").hidden = state.status.configured;
+  fillForm(null);
+  await Promise.all([loadManual(), load()]);
+}
+boot().catch(showError);
 setInterval(() => { if (!document.hidden) load(); }, 60_000);
+
+// ---- 화면 전환 ----
+function showView(v) {
+  $("#view-dash").hidden = v !== "dash";
+  $("#view-settings").hidden = v !== "settings";
+  document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
+  if (v === "settings") loadSettings().catch(showSettingsError);
+  if (location.hash !== "#" + v) history.replaceState(null, "", "#" + v);
+}
+document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
+document.querySelectorAll("[data-goto]").forEach((b) => b.addEventListener("click", () => showView(b.dataset.goto)));
+if (location.hash === "#settings") showView("settings");
+
+// ---- 시세 조회 ----
+$("#quote-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const q = ev.target.q.value.trim();
+  if (!q) return;
+  const box = $("#quote-result");
+  box.innerHTML = `<div class="muted">조회 중…</div>`;
+  try {
+    const rows = await api("/api/quotes?symbols=" + encodeURIComponent(q));
+    box.innerHTML = rows.map((r) => `<div class="quote">
+      <div class="sym">${esc(r.symbol)}</div>
+      ${r.error ? `<div class="down">${esc(r.error)}</div>` :
+        `<div class="px">${r.currency === "USD" ? "$" + Number(r.price).toLocaleString("en-US", { minimumFractionDigits: 2 }) : num(r.price, Number(r.price) < 100 ? 4 : 0) + "원"}</div>
+         ${r.change_rate != null ? `<div class="${tone(r.change_rate)}">${signed(r.change_rate, pct)}</div>` : ""}`}
+      <div class="src">${esc(r.source || "")}</div></div>`).join("");
+  } catch (e) { box.innerHTML = `<div class="down">${esc(e.message)}</div>`; }
+});
+
+// ---- 연동 설정 ----
+function showSettingsError(e) { flash(e.message, true); }
+function flash(msg, bad = false) {
+  const b = $("#settings-msg");
+  b.textContent = msg; b.hidden = false;
+  b.className = bad ? "error" : "okbox";
+  clearTimeout(flash._t); flash._t = setTimeout(() => (b.hidden = true), 6000);
+}
+
+function renderSettings(s) {
+  $("#set-mock").checked = s.mock;
+  const t = $("#set-trading");
+  t.textContent = s.trading_enabled ? "켜짐" : "꺼짐";
+  t.className = "badge " + (s.trading_enabled ? "live" : "safe");
+  const conn = (id, on, extra) => { const el = $(id); el.textContent = on ? "● 키 저장됨" + extra : "키 없음"; el.className = "conn" + (on ? " on" : ""); };
+  conn("#conn-toss", s.toss_enabled, s.toss_client_secret.source === "env" ? " (.env)" : "");
+  conn("#conn-upbit", s.upbit_enabled, s.upbit_secret_key.source === "env" ? " (.env)" : "");
+  const f = (form, name) => document.querySelector(`[data-form=${form}] [name=${name}]`);
+  f("toss", "toss_client_id").value = s.toss_client_id.value || "";
+  f("toss", "toss_account_seq").value = s.toss_account_seq.value || "";
+  f("toss", "toss_client_secret").value = "";
+  f("toss", "toss_client_secret").placeholder = s.toss_client_secret.set ? `저장됨 ${s.toss_client_secret.value} (바꿀 때만 입력)` : "Client Secret";
+  f("upbit", "upbit_access_key").value = s.upbit_access_key.value || "";
+  f("upbit", "upbit_secret_key").value = "";
+  f("upbit", "upbit_secret_key").placeholder = s.upbit_secret_key.set ? `저장됨 ${s.upbit_secret_key.value} (바꿀 때만 입력)` : "Secret Key";
+  f("common", "usd_krw_fallback").value = s.usd_krw_fallback.value || "";
+  $("#storage-path").textContent = "키 저장 위치: " + s.storage_path + " (이 PC 에만 저장되며 외부로 보내지 않습니다)";
+}
+async function loadSettings() { renderSettings(await api("/api/settings")); }
+
+async function saveSettings(body, msg) {
+  const s = await api("/api/settings", { method: "PUT", body: JSON.stringify(body) });
+  renderSettings(s);
+  flash(msg);
+  await loadStatus();
+  $("#onboard").hidden = state.status.configured;
+  await Promise.all([loadManual(), load(true)]);
+}
+
+document.querySelectorAll("[data-form]").forEach((form) =>
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const body = {};
+    for (const el of form.querySelectorAll("input[name]")) {
+      const v = el.value.trim();
+      if (el.type === "password" && !v) continue; // 비밀 값은 새로 입력했을 때만 보냄
+      body[el.name] = v;
+    }
+    try { await saveSettings(body, "저장했습니다. 연동을 다시 불러왔어요."); } catch (e) { showSettingsError(e); }
+  })
+);
+
+document.querySelectorAll("[data-clear]").forEach((b) =>
+  b.addEventListener("click", async () => {
+    const which = b.dataset.clear;
+    if (!window.confirm((which === "toss" ? "토스증권" : "업비트") + " 키를 지울까요?")) return;
+    const body = which === "toss"
+      ? { toss_client_id: "", toss_client_secret: "", toss_account_seq: "" }
+      : { upbit_access_key: "", upbit_secret_key: "" };
+    try { await saveSettings(body, "키를 지웠습니다."); } catch (e) { showSettingsError(e); }
+  })
+);
+
+document.querySelectorAll("[data-test]").forEach((b) =>
+  b.addEventListener("click", async () => {
+    const name = b.dataset.test, ul = $("#steps-" + name);
+    b.disabled = true; ul.innerHTML = `<li class="muted">테스트 중…</li>`;
+    try {
+      const r = await api(`/api/connections/${name}/test`, { method: "POST" });
+      ul.innerHTML = r.steps.map((s) => `<li class="${s.ok ? "ok" : "bad"}"><b>${esc(s.step)}</b> · ${esc(s.detail)}</li>`).join("");
+    } catch (e) { ul.innerHTML = `<li class="bad">${esc(e.message)}</li>`; }
+    finally { b.disabled = false; }
+  })
+);
+
+$("#set-mock").addEventListener("change", async (ev) => {
+  try { await saveSettings({ mock: ev.target.checked }, ev.target.checked ? "모의 데이터 모드를 켰습니다." : "실데이터 모드로 전환했습니다."); }
+  catch (e) { ev.target.checked = !ev.target.checked; showSettingsError(e); }
+});
+$("#onboard-mock").addEventListener("click", async () => {
+  try { await saveSettings({ mock: true }, "모의 데이터 모드를 켰습니다."); showView("dash"); } catch (e) { showError(e); }
+});
+
+$("#btn-ip").addEventListener("click", async () => {
+  $("#ip-value").textContent = "확인 중…";
+  try { $("#ip-value").textContent = (await api("/api/public-ip")).ip; }
+  catch (e) { $("#ip-value").textContent = "확인 실패"; showSettingsError(e); }
+});

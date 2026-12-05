@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     web_host: str = Field(default="127.0.0.1", alias="MSA_WEB_HOST")
     web_port: int = Field(default=8765, alias="MSA_WEB_PORT")
 
+    @field_validator("toss_account_seq", "usd_krw_fallback", mode="before")
+    @classmethod
+    def _blank_is_none(cls, v):
+        return None if isinstance(v, str) and not v.strip() else v
+
     @property
     def db_path(self) -> Path:
         # 모의 모드는 실제 데이터(직접 입력 자산 등)와 섞이지 않게 별도 DB 사용
@@ -44,7 +49,15 @@ class Settings(BaseSettings):
 
     @property
     def token_cache_path(self) -> Path:
-        return self.data_dir / "toss_token.json"
+        # client_id 별로 분리: 키를 바꾸면 이전 키의 토큰을 쓰지 않도록
+        import hashlib
+
+        tag = hashlib.sha256(self.toss_client_id.encode()).hexdigest()[:10]
+        return self.data_dir / f"toss_token_{tag}.json"
+
+    @property
+    def settings_path(self) -> Path:
+        return self.data_dir / "settings.json"
 
     def require_credentials(self) -> None:
         if not self.toss_client_id or not self.toss_client_secret.get_secret_value():

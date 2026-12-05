@@ -9,6 +9,10 @@
 <body>
 <header class="top">
   <div class="brand">MS 자산 비서</div>
+  <nav class="tabs">
+    <button type="button" data-view="dash" class="on">대시보드</button>
+    <button type="button" data-view="settings">연동 설정</button>
+  </nav>
   <div class="badges">
     <span id="badge-source" class="badge">-</span>
     <span id="badge-trading" class="badge">-</span>
@@ -20,8 +24,16 @@
   </div>
 </header>
 
-<main>
+<main id="view-dash">
   <div id="error" class="error" hidden></div>
+  <div id="onboard" class="card onboard" hidden>
+    <h2>시작하기</h2>
+    <p>아직 연결된 계좌가 없습니다. 토스증권·업비트 키를 넣거나, 모의 데이터로 먼저 둘러볼 수 있어요. 부동산 같은 자산은 키 없이 아래에서 바로 입력할 수 있습니다.</p>
+    <div class="row">
+      <button type="button" class="primary" data-goto="settings">연동 설정하기</button>
+      <button type="button" id="onboard-mock">모의 데이터로 둘러보기</button>
+    </div>
+  </div>
   <div id="warnings" class="warn" hidden></div>
 
   <section class="summary">
@@ -55,6 +67,18 @@
       <span class="muted">하루 한 번 저장된 스냅샷 기준</span>
     </div>
     <div id="history"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>시세 조회</h2>
+      <span class="muted">국내 6자리 코드, 미국 티커, 코인 심볼을 쉼표로 구분 (예: 005930, AAPL, BTC)</span>
+    </div>
+    <form id="quote-form" class="row">
+      <input name="q" class="grow-input" placeholder="005930, AAPL, BTC" maxlength="200" autocomplete="off">
+      <button type="submit" class="primary">조회</button>
+    </form>
+    <div id="quote-result" class="quote-grid"></div>
   </section>
 
   <section class="card">
@@ -106,6 +130,76 @@
       </table>
     </div>
   </section>
+</main>
+
+<main id="view-settings" hidden>
+  <div id="settings-msg" class="okbox" hidden></div>
+
+  <section class="card">
+    <div class="card-head"><h2>공통</h2></div>
+    <div class="setrow">
+      <label class="switch"><input type="checkbox" id="set-mock"><span></span></label>
+      <div><b>모의 데이터 모드</b><div class="muted">켜면 실제 계좌 대신 예시 데이터를 보여줍니다. 직접 입력 자산도 별도 저장소를 씁니다.</div></div>
+    </div>
+    <div class="setrow">
+      <span class="badge" id="set-trading">-</span>
+      <div><b>실주문</b><div class="muted">안전을 위해 화면에서는 켤 수 없습니다. 리스크 한도를 정한 뒤 별도로 켭니다.</div></div>
+    </div>
+    <div class="setrow">
+      <button type="button" id="btn-ip">내 공인 IP 확인</button>
+      <div><b id="ip-value">-</b><div class="muted">토스증권·업비트의 허용 IP 에 등록할 주소입니다. 확인할 때 api.ipify.org 에 요청합니다.</div></div>
+    </div>
+    <form class="mform" data-form="common">
+      <label>USD/KRW 고정 환율 (선택)<input name="usd_krw_fallback" inputmode="decimal" placeholder="1400"></label>
+      <div class="mbtns"><button type="submit">저장</button></div>
+      <div class="muted hint">토스증권을 연동하지 않았을 때 달러 자산 환산에 씁니다.</div>
+    </form>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>토스증권</h2><span class="conn" id="conn-toss"></span>
+    </div>
+    <ol class="guide">
+      <li>토스증권 웹(WTS) 로그인 → 설정 → Open API 에서 Client ID 와 Client Secret 을 발급합니다.</li>
+      <li>같은 화면의 허용 IP 에 위에서 확인한 공인 IP 를 등록합니다.</li>
+      <li>아래에 붙여넣고 저장한 뒤 연결 테스트를 누릅니다.</li>
+    </ol>
+    <form class="mform" data-form="toss" autocomplete="off">
+      <label class="grow">Client ID<input name="toss_client_id" placeholder="tsck_live_..."></label>
+      <label class="grow">Client Secret<input name="toss_client_secret" type="password" placeholder="새로 입력할 때만"></label>
+      <label>계좌 번호 (선택)<input name="toss_account_seq" inputmode="numeric" placeholder="비우면 자동"></label>
+      <div class="mbtns">
+        <button type="submit" class="primary">저장</button>
+        <button type="button" data-test="toss">연결 테스트</button>
+        <button type="button" class="link danger" data-clear="toss">키 지우기</button>
+      </div>
+    </form>
+    <ul class="steps" id="steps-toss"></ul>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>업비트</h2><span class="conn" id="conn-upbit"></span>
+    </div>
+    <ol class="guide">
+      <li>업비트 → 마이페이지 → Open API 관리에서 키를 발급합니다. 권한은 <b>자산조회만</b> 체크하세요 (주문·출금 권한 불필요).</li>
+      <li>허용 IP 에 공인 IP 를 등록합니다.</li>
+      <li>아래에 붙여넣고 저장한 뒤 연결 테스트를 누릅니다.</li>
+    </ol>
+    <form class="mform" data-form="upbit" autocomplete="off">
+      <label class="grow">Access Key<input name="upbit_access_key"></label>
+      <label class="grow">Secret Key<input name="upbit_secret_key" type="password" placeholder="새로 입력할 때만"></label>
+      <div class="mbtns">
+        <button type="submit" class="primary">저장</button>
+        <button type="button" data-test="upbit">연결 테스트</button>
+        <button type="button" class="link danger" data-clear="upbit">키 지우기</button>
+      </div>
+    </form>
+    <ul class="steps" id="steps-upbit"></ul>
+  </section>
+
+  <p class="muted foot" id="storage-path"></p>
 </main>
 <script src="/static/app.js"></script>
 </body>

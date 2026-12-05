@@ -3,7 +3,8 @@
     msa check                 연결 점검 (토큰 발급, 계좌, 시세)
     msa quote 005930 AAPL     현재가
     msa holdings              보유 종목
-    msa serve [--mock]        localhost 웹 UI (http://127.0.0.1:8765)
+    msa                       웹 UI 실행 + 브라우저 열기 (기본)
+    msa serve [--mock]        웹 UI 실행 (http://127.0.0.1:8765)
 """
 
 from __future__ import annotations
@@ -82,20 +83,23 @@ async def _run(args) -> int:
 
 
 def cmd_serve(args) -> int:
+    import threading
+    import webbrowser
+
     import uvicorn
 
     from msa.web.app import create_app
 
     settings = load_settings()
-    if args.mock:
+    if getattr(args, "mock", False):
         settings.mock = True
-    if not settings.mock:
-        on = [n for n, ok in (("토스증권", settings.toss_enabled), ("업비트", settings.upbit_enabled)) if ok]
-        print("연동: " + (", ".join(on) if on else "없음 (직접 입력 자산만 표시)"))
     if settings.web_host not in ("127.0.0.1", "localhost"):
         print(f"경고: {settings.web_host} 로 열면 같은 네트워크의 다른 기기에서도 접속할 수 있습니다.", file=sys.stderr)
-    url = f"http://{settings.web_host}:{settings.web_port}"
-    print(f"MS 자산 비서 UI: {url}  ({'모의 데이터' if settings.mock else '실데이터'})")
+    url = f"http://127.0.0.1:{settings.web_port}" if settings.web_host in ("127.0.0.1", "localhost") else f"http://{settings.web_host}:{settings.web_port}"
+    print(f"MS 자산 비서가 실행 중입니다: {url}")
+    print("브라우저에서 연동 설정과 모든 조작을 할 수 있습니다. 종료하려면 이 창을 닫거나 Ctrl+C 를 누르세요.")
+    if not getattr(args, "no_browser", False):
+        threading.Timer(1.5, lambda: webbrowser.open(url)).start()
     uvicorn.run(create_app(settings), host=settings.web_host, port=settings.web_port, log_level="warning")
     return 0
 
@@ -103,17 +107,18 @@ def cmd_serve(args) -> int:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="msa", description="MS 주식 비서")
     ap.add_argument("-v", "--verbose", action="store_true")
-    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("check", help="연결 점검")
     q = sub.add_parser("quote", help="현재가 조회")
     q.add_argument("symbols", nargs="+")
     sub.add_parser("holdings", help="보유 종목 조회")
     sv = sub.add_parser("serve", help="localhost 웹 UI 실행")
     sv.add_argument("--mock", action="store_true", help="API 키 없이 모의 데이터로 실행")
+    sv.add_argument("--no-browser", action="store_true", help="브라우저를 자동으로 열지 않음")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING)
     try:
-        if args.cmd == "serve":
+        if args.cmd in (None, "serve"):  # 인자 없이 실행하면 웹 UI
             return cmd_serve(args)
         return asyncio.run(_run(args))
     except RuntimeError as e:
