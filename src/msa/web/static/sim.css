@@ -1,0 +1,63 @@
+/* 투자 실험 탭. 색은 차트 선과 그 표식에만 씁니다. */
+.tabs [data-view="sim"] { --ico: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='M9 3h6' /><path d='M10 9h4' /><path d='M10 3v6l-4 11a.7 .7 0 0 0 .5 1h11a.7 .7 0 0 0 .5 -1l-4 -11v-6' /></svg>"); }
+
+#view-sim > section { grid-column: 1 / -1; }
+
+.sim-ctl { display: flex; gap: 8px; align-items: center; }
+.sim-ctl label { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 13px; }
+.sim-ctl select { height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card-2); color: var(--ink); }
+#sim-log { height: 32px; }
+#sim-log[aria-pressed="true"] { color: var(--ink); box-shadow: inset 0 0 0 1px var(--accent); }
+
+.sim-data { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 16px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.sim-data button { height: 28px; font-size: 12px; }
+.sim-data .bad { flex-basis: 100%; color: var(--up); }
+
+.chart.sim-chart { height: 400px; margin-bottom: 16px; }
+
+#sim-table td { height: auto; padding-top: 8px; padding-bottom: 8px; vertical-align: top; white-space: nowrap; }
+#sim-table td:first-child { white-space: normal; min-width: 240px; }
+#sim-table .desc { display: block; margin-top: 4px; max-width: 380px; color: var(--faint); font-size: 12px; line-height: 1.5; }
+#sim-table .best { color: var(--accent-ink); }
+.sim-tag { margin-left: 8px; padding: 2px 6px; border-radius: 4px; background: var(--card-2); color: var(--muted); font-size: 11px; font-weight: 500; }
+.sim-sw { display: inline-block; width: 12px; height: 4px; margin-right: 8px; border-radius: 2px; vertical-align: middle; }
+
+.sim-years { margin-top: 16px; }
+.sim-years summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 4px 0; }
+.sim-years summary:hover { color: var(--ink); }
+#sim-yearly td, #sim-yearly th { white-space: nowrap; }
+.sim-note { margin: 16px 0 0; font-size: 12px; line-height: 1.6; color: var(--faint); }
+
+.sim-picks, .sim-paper { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.sim-pick, .sim-acct { padding: 16px; border: 1px solid var(--line-soft); border-radius: var(--radius-sm); }
+.sim-pick h3 { margin: 0 0 4px; font-size: 14px; font-weight: 500; }
+.sim-pick > .muted { font-size: 12px; }
+.sim-pick ul { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.sim-pick li { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.sim-pick li .sym { margin-left: 4px; color: var(--faint); font-size: 12px; }
+.sim-pick li .w { font-variant-numeric: tabular-nums; }
+
+.sim-paper-form { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: flex-end; margin-bottom: 16px; }
+.sim-paper-form fieldset { flex: 1 1 480px; margin: 0; padding: 0; border: 0; }
+.sim-paper-form legend { margin-bottom: 8px; color: var(--muted); font-size: 13px; }
+.sim-paper-form .primary { height: 36px; }
+.sim-checks { display: flex; flex-wrap: wrap; gap: 8px; }
+.sim-checks label { display: flex; gap: 8px; align-items: center; height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font-size: 13px; cursor: pointer; }
+.sim-checks label:has(input:checked) { color: var(--ink); border-color: var(--accent); }
+
+.sim-acct-head { display: flex; gap: 8px; align-items: baseline; margin-bottom: 8px; }
+.sim-acct-head .muted { font-size: 12px; }
+.sim-acct-head .push { margin-left: auto; }
+.sim-del { height: 28px; font-size: 12px; }
+.sim-acct svg { display: block; width: 100%; height: 40px; }
+.sim-kv { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 12px 0 0; font-size: 13px; }
+.sim-kv dt { color: var(--muted); }
+.sim-kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.sim-hold { margin-top: 12px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.sim-wait { margin-top: 8px; font-size: 12px; }
+.sim-empty { grid-column: 1 / -1; padding: 16px 0; color: var(--muted); }
+
+@media (max-width: 720px) {
+  .chart.sim-chart { height: 300px; }
+  .sim-ctl { margin-left: 0; }
+}

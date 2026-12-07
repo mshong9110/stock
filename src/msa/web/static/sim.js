@@ -1,0 +1,229 @@
+"use strict";
+// 투자 실험 탭: 과거 데이터 백테스트 + 오늘부터 모의투자. 가상 자금 계산만 하며 주문하지 않습니다.
+(function () {
+  const S = { meta: null, year: 2012, log: true, result: null, timer: null, busy: false };
+  const DYNAMIC = ["trend", "dual", "mom_top", "mom_lowvol"]; // 시장 상황에 따라 종목을 바꾸는 전략
+  const PALETTE = ["--accent", "--c-CRYPTO", "--c-REAL_ESTATE", "--c-OTHER", "--c-CASH", "--muted", "--down"];
+
+  const man = (v) => (v == null ? "-" : `${Math.round(v / 1e4).toLocaleString("ko-KR")}<span class="unit">만 원</span>`);
+  const p1 = (v) => (v == null ? "-" : (Number(v) * 100).toFixed(1) + "%");
+  const sp = (v) => (v == null ? "-" : `<span class="${tone(v)}">${signed(v, p1)}</span>`);
+  const pp = (v) => (v == null ? "-" : `<span class="${tone(v)}">${Number(v) > 0 ? "+" : ""}${(Number(v) * 100).toFixed(1)}%p</span>`);
+  const nameOf = (sym) => (S.meta?.assets.find((a) => a.symbol === sym) || {}).name || sym;
+
+  function colorOf(key) {
+    if (key === "bh_spy") return "var(--us)";
+    if (key === "bh_kospi") return "var(--kr)";
+    const others = S.meta.strategies.filter((s) => s.group !== "bench").map((s) => s.key);
+    return `var(${PALETTE[others.indexOf(key) % PALETTE.length]})`;
+  }
+
+  function err(e) {
+    const b = $("#sim-error");
+    b.hidden = !e;
+    if (e) b.textContent = "오류: " + e.message;
+  }
+
+  // ---- 시작 ----------------------------------------------------------------
+  async function boot() {
+    S.meta = await api("/api/sim/meta");
+    const years = [];
+    for (let y = S.meta.max_start_year - 2; y >= S.meta.min_start_year; y--) years.push(y);
+    $("#sim-year").innerHTML = years.map((y) => `<option value="${y}" ${y === S.year ? "selected" : ""}>${y}년부터</option>`).join("");
+    $("#sim-paper-pick").innerHTML = S.meta.strategies.map((s) =>
+      `<label title="${esc(s.desc)}"><input type="checkbox" name="s" value="${s.key}" checked>${esc(s.name)}</label>`).join("");
+  }
+
+  async function open() {
+    try {
+      if (!S.meta) await boot();
+      await checkData(true);
+      await loadPaper();
+    } catch (e) { err(e); }
+  }
+
+  // ---- 과거 시세 -------------------------------------------------------------
+  async function checkData(auto) {
+    const d = await api("/api/sim/data");
+    renderData(d);
+    if (d.update.running) return poll();
+    if (auto && (d.stale || !d.ready)) return startUpdate();
+    if (d.ready) await runBacktest();
+  }
+  async function startUpdate() {
+    renderData(await api("/api/sim/data/update", { method: "POST" }));
+    poll();
+  }
+  function poll() {
+    clearTimeout(S.timer);
+    S.timer = setTimeout(async () => {
+      try {
+        const d = await api("/api/sim/data");
+        renderData(d);
+        if (d.update.running) return poll();
+        if (d.ready) { await runBacktest(); await loadPaper(); }
+      } catch (e) { err(e); }
+    }, 1500);
+  }
+  function renderData(d) {
+    const u = d.update;
+    let txt;
+    if (u.running) {
+      txt = `과거 시세 받는 중 ${u.done}/${u.total}` + (u.current ? ` · ${esc(nameOf(u.current))}` : "") +
+        (d.ready ? "" : " · 처음 한 번은 2분 정도 걸립니다");
+    } else if (!d.ready) {
+      txt = "과거 시세가 아직 없습니다";
+    } else {
+      txt = `${d.symbols}개 종목 · ${d.first} ~ ${d.last}` + (d.mock ? " · 모의 데이터" : "");
+    }
+    const errs = (u.errors || []).map((x) => `<div class="bad">${esc(x)}</div>`).join("");
+    $("#sim-data").innerHTML = `<span>${txt}</span>
+      <button type="button" id="sim-update" ${u.running ? "disabled" : ""}>${d.ready ? "시세 다시 받기" : "과거 시세 받기"}</button>${errs}`;
+    $("#sim-update").addEventListener("click", () => startUpdate().catch(err));
+  }
+
+  // ---- 백테스트 ---------------------------------------------------------------
+  async function runBacktest() {
+    if (S.busy) return;
+    S.busy = true;
+    try {
+      S.result = await api(`/api/sim/backtest?start_year=${S.year}`);
+      render();
+      err(null);
+    } catch (e) { err(e); }
+    finally { S.busy = false; }
+  }
+
+  function render() {
+    const r = S.result;
+    const rows = r.strategies.slice().sort((a, b) => (b.metrics.cagr ?? -9) - (a.metrics.cagr ?? -9));
+    renderChart(r);
+    renderTable(rows);
+    renderYearly(rows);
+    renderPicks(r);
+    const late = r.late_listed.map((x) => `${x.name}(${x.since.slice(0, 4)}년 상장)`).join(", ");
+    $("#sim-note").textContent =
+      `${r.start} ~ ${r.end} · 결정은 그날 종가까지의 정보로 하고 다음 거래일 시가에 체결합니다. ` +
+      `매매 비용은 편도로 국내 ${(r.costs.KR * 100).toFixed(3)}%, 미국 ${(r.costs.US * 100).toFixed(2)}%(수수료·환전·슬리피지)를 뺐습니다. ` +
+      `미국 ETF는 그날 원/달러 환율로 원화 환산했습니다. 배당·세금·현금 이자는 빠져 있어, 배당이 많은 종목(SCHD 등)은 실제보다 낮게, ` +
+      `매매가 잦은 전략은 세금만큼 실제보다 높게 나옵니다. ` +
+      (late ? `늦게 상장된 ${late}는 상장 1년 뒤부터 후보가 됩니다. ` : "") +
+      `과거 결과는 앞으로의 수익을 보장하지 않습니다.`;
+  }
+
+  function renderChart(r) {
+    const el = $("#sim-chart");
+    MSChart.mount(el, (t) => ({
+      ...MSChart.base(t),
+      grid: { left: 8, right: 16, top: 56, bottom: 8, containLabel: true },
+      legend: { type: "scroll", top: 0, left: 0, right: 0, icon: "roundRect", itemWidth: 14, itemHeight: 4, itemGap: 16,
+        textStyle: { color: t.ink, fontSize: 12, fontFamily: MSChart.font }, pageTextStyle: { color: t.muted } },
+      tooltip: { ...MSChart.base(t).tooltip, trigger: "axis", order: "valueDesc",
+        axisPointer: { type: "line", lineStyle: { color: t.faint, type: [4, 4] } },
+        formatter: (ps) => `<b>${ps[0].axisValue}</b>` + ps.slice().sort((a, b) => b.value - a.value).map((p) =>
+          `<div style="margin-top:4px"><i class="sw" style="background:${p.color}"></i>${esc(p.seriesName)} <b>${Math.round(p.value / 1e4).toLocaleString("ko-KR")}만</b></div>`).join("") },
+      xAxis: { type: "category", boundaryGap: false, data: r.dates, ...MSChart.axisCommon(t), splitLine: { show: false },
+        axisLabel: { ...MSChart.axisCommon(t).axisLabel, formatter: (v) => v.slice(0, 4),
+          interval: (i, v) => i > 0 && r.dates[i - 1].slice(0, 4) !== v.slice(0, 4) } },
+      yAxis: { type: S.log ? "log" : "value", scale: true, logBase: 2, ...MSChart.axisCommon(t),
+        min: (e) => (S.log ? e.min * 0.9 : undefined), max: (e) => (S.log ? e.max * 1.05 : undefined),
+        axisLabel: { ...MSChart.axisCommon(t).axisLabel, formatter: (v) => Math.round(v / 1e4).toLocaleString("ko-KR") + "만" } },
+      series: r.strategies.map((s) => {
+        const c = MSChart.resolve(colorOf(s.key)), bench = s.group === "bench";
+        return { name: s.name, type: "line", data: s.series, showSymbol: false, smooth: 0.15,
+          lineStyle: { width: bench ? 2 : 1.5, color: c, type: bench ? [6, 4] : "solid" }, itemStyle: { color: c },
+          emphasis: { focus: "series" } };
+      }),
+    }));
+  }
+
+  function renderTable(rows) {
+    const best = rows.find((x) => x.group !== "bench");
+    $("#sim-table tbody").innerHTML = rows.map((s) => {
+      const m = s.metrics, vs = m.vs || {};
+      const isSpy = s.key === "bh_spy", isKr = s.key === "bh_kospi";
+      return `<tr>
+        <td><span class="sim-sw" style="background:${colorOf(s.key)}"></span><b class="${s === best ? "best" : ""}">${esc(s.name)}</b>${s.group === "bench" ? `<span class="sim-tag">기준</span>` : ""}
+          <span class="desc">${esc(s.desc)}</span></td>
+        <td class="num">${man(m.final)}</td>
+        <td class="num">${sp(m.cagr)}</td>
+        <td class="num">${isSpy ? "-" : pp(vs.spy?.excess_cagr)}</td>
+        <td class="num">${isKr ? "-" : pp(vs.kospi?.excess_cagr)}</td>
+        <td class="num"><span class="down">${p1(m.mdd)}</span></td>
+        <td class="num">${m.sharpe == null ? "-" : m.sharpe.toFixed(2)}</td>
+        <td class="num">${isSpy || vs.spy?.rolling3y_win_rate == null ? "-" : (vs.spy.rolling3y_win_rate * 100).toFixed(0) + "%"}</td>
+        <td class="num">${sp(m.cagr_first_half)} · ${sp(m.cagr_second_half)}</td>
+        <td class="num">${s.trades}회 · ${man(s.costs)}</td>
+      </tr>`;
+    }).join("");
+  }
+
+  function renderYearly(rows) {
+    const years = Object.keys(rows[0].metrics.yearly || {});
+    $("#sim-yearly thead").innerHTML = `<tr><th>전략</th>${years.map((y) => `<th class="num">${y}</th>`).join("")}</tr>`;
+    $("#sim-yearly tbody").innerHTML = rows.map((s) =>
+      `<tr><td>${esc(s.name)}</td>${years.map((y) => `<td class="num">${sp(s.metrics.yearly[y])}</td>`).join("")}</tr>`).join("");
+  }
+
+  function renderPicks(r) {
+    const list = r.strategies.filter((s) => DYNAMIC.includes(s.key));
+    $("#sim-picks").innerHTML = list.map((s) => `<div class="sim-pick">
+      <h3><span class="sim-sw" style="background:${colorOf(s.key)}"></span>${esc(s.name)}</h3>
+      <div class="muted">${s.target_date ? esc(s.target_date) + " 종가 기준" : ""} · ${s.pending ? "다음 거래일 시가에 바꿀 예정" : "지금 이 비중으로 보유"}</div>
+      <ul>${s.target.length ? s.target.map((t) => `<li><span>${esc(t.name)} <span class="sym">${esc(t.symbol)}</span></span><span class="w">${p1(t.weight)}</span></li>`).join("")
+        : `<li class="muted">전부 현금</li>`}</ul>
+    </div>`).join("");
+  }
+
+  // ---- 모의투자 ---------------------------------------------------------------
+  async function loadPaper() {
+    const d = await api("/api/sim/paper");
+    const box = $("#sim-paper");
+    if (!d.accounts.length) {
+      box.innerHTML = `<div class="sim-empty">아직 시작한 모의투자가 없습니다. 위에서 전략을 고르고 '오늘부터 시작'을 누르세요.</div>`;
+      return;
+    }
+    box.innerHTML = d.accounts.map((a) => {
+      const head = `<div class="sim-acct-head"><b>${esc(a.name)}</b><span class="muted">${esc(a.start)} 시작${a.days ? ` · ${a.days}거래일` : ""}</span>
+        <button type="button" class="push sim-del" data-id="${a.id}">삭제</button></div>`;
+      if (!["running", "started"].includes(a.status)) return `<div class="sim-acct">${head}<div class="muted sim-wait">${esc(a.note || "")}</div></div>`;
+      const hold = (a.weights.length ? a.weights : a.target);
+      return `<div class="sim-acct">${head}
+        ${a.series.length > 1 ? spark(a.series, 260, 40) : ""}
+        <dl class="sim-kv">
+          <dt>평가금액</dt><dd>${man(a.value)} ${sp(a.return)}</dd>
+          <dt>같은 기간 S&amp;P 500</dt><dd>${sp(a.spy_return)}</dd>
+          <dt>같은 기간 KODEX 200</dt><dd>${sp(a.kospi_return)}</dd>
+        </dl>
+        <div class="sim-hold">${a.weights.length ? "보유" : "다음 거래일 매수 예정"}: ${hold.map((t) => `${esc(t.name)} ${p1(t.weight)}`).join(" · ") || "현금"}</div>
+        ${a.outdated ? `<div class="muted sim-wait">이 전략의 규칙이 시작 후 바뀌었습니다. 지금 결과는 새 규칙으로 다시 계산한 값입니다.</div>` : ""}
+      </div>`;
+    }).join("");
+    box.querySelectorAll(".sim-del").forEach((b) => b.addEventListener("click", async () => {
+      if (!confirm("이 모의투자를 삭제할까요?")) return;
+      try { await api(`/api/sim/paper/${b.dataset.id}`, { method: "DELETE" }); await loadPaper(); } catch (e) { err(e); }
+    }));
+  }
+
+  $("#sim-paper-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const keys = [...ev.target.querySelectorAll("input[name=s]:checked")].map((x) => x.value);
+    try {
+      await api("/api/sim/paper", { method: "POST", body: JSON.stringify({ strategies: keys }) });
+      await loadPaper();
+      err(null);
+    } catch (e) { err(e); }
+  });
+  $("#sim-year").addEventListener("change", (ev) => { S.year = Number(ev.target.value); runBacktest(); });
+  $("#sim-log").addEventListener("click", (ev) => {
+    S.log = !S.log;
+    ev.target.setAttribute("aria-pressed", String(S.log));
+    if (S.result) renderChart(S.result);
+  });
+
+  document.addEventListener("msa:view", (ev) => { if (ev.detail === "sim") open(); });
+  $("#refresh").addEventListener("click", () => {
+    if ((document.querySelector(".tabs button.on") || {}).dataset?.view === "sim") open();
+  });
+  if (location.hash === "#sim") showView("sim");
+})();

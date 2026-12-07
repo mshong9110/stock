@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="/static/wealth.css">
 <link rel="stylesheet" href="/static/chat.css">
 <link rel="stylesheet" href="/static/theme.css">
+<link rel="stylesheet" href="/static/sim.css">
 </head>
 <body>
 <div class="shell">
@@ -21,6 +22,7 @@
     <button type="button" data-view="dash" class="on">대시보드</button>
     <button type="button" data-view="market">시장 브리핑</button>
     <button type="button" data-view="signals">매매 신호</button>
+    <button type="button" data-view="sim">투자 실험</button>
     <button type="button" data-view="settings">연동 설정</button>
   </nav>
   <div class="side-foot">
@@ -280,6 +282,69 @@
   </section>
 </main>
 
+<main id="view-sim" hidden>
+  <div id="sim-error" class="error" hidden></div>
+  <section class="card">
+    <div class="card-head">
+      <h2>과거 데이터로 시험</h2>
+      <span class="muted">전략마다 가상 원금 1,000만 원 · 기준은 S&amp;P 500과 KODEX 200</span>
+      <div class="sim-ctl push">
+        <label>시작 <select id="sim-year" aria-label="시작 연도"></select></label>
+        <button type="button" id="sim-log" aria-pressed="true">로그 눈금</button>
+      </div>
+    </div>
+    <div id="sim-data" class="sim-data"></div>
+    <div id="sim-chart" class="chart sim-chart" role="img" aria-label="전략별 평가금액 추이"></div>
+    <div class="table-wrap">
+      <table id="sim-table">
+        <thead>
+          <tr>
+            <th>전략</th>
+            <th class="num">최종 금액</th>
+            <th class="num">연평균</th>
+            <th class="num" title="연평균 수익률 차이">S&amp;P 500 대비</th>
+            <th class="num" title="연평균 수익률 차이">KODEX 200 대비</th>
+            <th class="num" title="고점 대비 가장 크게 빠졌던 폭">최대 낙폭</th>
+            <th class="num" title="변동성 대비 수익. 높을수록 덜 흔들리며 벌었다는 뜻 (무위험 수익률 0% 가정)">샤프</th>
+            <th class="num" title="매달 시작점을 바꿔 3년씩 보유했을 때 S&amp;P 500보다 연평균이 높았던 비율">3년 보유 시 S&amp;P 500 이긴 비율</th>
+            <th class="num" title="기간을 반으로 나눈 연평균. 한쪽에서만 좋았다면 운일 가능성">전반 · 후반</th>
+            <th class="num">거래 · 비용</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <details class="sim-years">
+      <summary>연도별 수익률</summary>
+      <div class="table-wrap"><table id="sim-yearly"><thead></thead><tbody></tbody></table></div>
+    </details>
+    <p class="muted sim-note" id="sim-note"></p>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>전략이 지금 고른 종목</h2>
+      <span class="muted">규칙이 계산한 결과이며 투자 권유가 아닙니다</span>
+    </div>
+    <div id="sim-picks" class="sim-picks"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>모의투자</h2>
+      <span class="muted">오늘 만든 가상 계좌를 이후 실제 시세로 추적합니다. 과거에 맞춘 결과가 앞으로도 통하는지 확인하는 용도</span>
+    </div>
+    <form id="sim-paper-form" class="sim-paper-form">
+      <fieldset>
+        <legend>시작할 전략</legend>
+        <div id="sim-paper-pick" class="sim-checks"></div>
+      </fieldset>
+      <button type="submit" class="primary">오늘부터 시작</button>
+    </form>
+    <div id="sim-paper" class="sim-paper"></div>
+  </section>
+</main>
+
 <main id="view-settings" hidden>
   <div id="settings-msg" class="okbox" hidden></div>
 
@@ -373,5 +438,6 @@
 <script src="/static/app.js"></script>
 <script src="/static/wealth.js"></script>
 <script src="/static/chat.js"></script>
+<script src="/static/sim.js"></script>
 </body>
 </html>

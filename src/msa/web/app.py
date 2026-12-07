@@ -21,6 +21,7 @@ from msa.portfolio.service import PortfolioView
 from msa.settings_store import SettingsUpdate
 from msa.web.chat_routes import register as register_chat
 from msa.web.runtime import Runtime, test_toss, test_upbit
+from msa.web.sim_routes import register as register_sim
 from msa.web.wealth_routes import register as register_wealth
 
 STATIC = Path(__file__).parent / "static"
@@ -173,6 +174,7 @@ def create_app(settings: Settings, sources=None, usd_krw=None, background: bool 
 
     wealth = register_wealth(app, rt, require_write_header)  # 순자산·추이·리밸런싱·현금흐름·세금·부동산
     register_chat(app, rt, wealth, require_write_header, claude_client_factory)  # Claude 채팅 (조회 전용)
+    register_sim(app, rt, require_write_header)  # 투자 실험실 (가상 자금, 주문 없음)
 
     @app.get("/")
     async def index():
