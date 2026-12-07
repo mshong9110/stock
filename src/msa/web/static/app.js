@@ -9,6 +9,9 @@ const signed = (v, f) => (v == null ? "-" : (Number(v) > 0 ? "+" : "") + f(v));
 const tone = (v) => (v == null || Number(v) === 0 ? "" : Number(v) > 0 ? "up" : "down");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const color = (k) => `var(--c-${k})`;
+// 장부식 금액 표기: 숫자는 본문색, 단위 '원'은 흐리게
+const wonH = (v, sign = false) => (v == null ? "-" : `${sign ? signed(v, krw) : krw(v)}<span class="unit">원</span>`);
+const clsTag = (k) => `<span class="cls"><i style="background:${color(k)}"></i>${esc(state.labels[k] || k)}</span>`;
 
 const state = { view: null, status: null, filter: "ALL", sort: "value_krw", asc: false, labels: {} };
 
@@ -57,39 +60,30 @@ function renderHeader(v) {
 }
 
 function renderSummary(v) {
-  $("#total-value").textContent = krw(v.total_value_krw) + "원";
+  $("#total-value").innerHTML = wonH(v.total_value_krw);
   const pl = $("#total-pl");
-  pl.textContent = `${signed(v.total_pl_krw, krw)}원 (${signed(v.total_pl_rate, pct)})`;
-  pl.className = "sub " + tone(v.total_pl_krw);
-  $("#total-cost").textContent = krw(v.total_cost_krw) + "원";
-  $("#fx").textContent = v.usd_krw ? num(v.usd_krw) + "원" : "-";
+  pl.innerHTML = `${wonH(v.total_pl_krw, true)}<span class="rate">${signed(v.total_pl_rate, pct)}</span>`;
+  pl.className = "value sm " + tone(v.total_pl_krw);
+  $("#total-cost").innerHTML = wonH(v.total_cost_krw);
+  $("#fx").innerHTML = v.usd_krw ? `${num(v.usd_krw)}<span class="unit">원</span>` : "-";
 }
 
 function renderClasses(v) {
-  const donut = $("#class-donut");
-  if (donut && window.MSChart) {
-    const total = v.by_class.reduce((a, b) => a + Number(b.value_krw), 0);
-    MSChart.mount(donut, (t) => ({
-      ...MSChart.base(t),
-      tooltip: { ...MSChart.base(t).tooltip, trigger: "item",
-        formatter: (p) => `<i class="sw" style="background:${p.color}"></i><b>${esc(p.name)}</b><div style="margin-top:4px">${krw(p.value)}원 · ${pct(p.value / (total || 1))}</div>` },
-      title: { text: total >= 1e8 ? (total / 1e8).toFixed(2) + "억" : krw(total), subtext: "총자산", left: "center", top: "39%",
-        textStyle: { color: t.ink, fontSize: 20, fontWeight: 700, fontFamily: MSChart.font },
-        subtextStyle: { color: t.muted, fontSize: 12, fontFamily: MSChart.font }, itemGap: 4 },
-      series: [{ type: "pie", radius: ["64%", "88%"], padAngle: 1.5, avoidLabelOverlap: true, label: { show: false },
-        itemStyle: { borderRadius: 4, borderColor: t.card, borderWidth: 2 },
-        emphasis: { scale: true, scaleSize: 5 },
-        data: v.by_class.map((b) => ({ name: b.label, value: Number(b.value_krw), itemStyle: { color: MSChart.resolve(color(b.key)) } })) }],
-    }));
-  }
-  $("#class-bar").innerHTML = v.by_class
+  const rows = v.by_class.slice().sort((x, y) => Number(y.value_krw) - Number(x.value_krw));
+  $("#class-count").textContent = `${rows.length}개 자산군`;
+  $("#class-bar").innerHTML = rows
     .map((b) => `<div style="width:${Number(b.weight) * 100}%;background:${color(b.key)}" title="${esc(b.label)} ${pct(b.weight)}"></div>`)
     .join("");
-  $("#class-legend").innerHTML = v.by_class
-    .map((b) => `<div><span class="dot" style="background:${color(b.key)}"></span><b>${esc(b.label)} ${pct(b.weight)}</b>
-      <span class="muted"> ${krw(b.value_krw)}원${b.pl_rate != null ? " · " : ""}</span><span class="${tone(b.pl_krw)}">${b.pl_rate != null ? signed(b.pl_rate, pct) : ""}</span></div>`)
+  $("#class-legend").innerHTML = rows
+    .map((b) => `<div class="arow">
+      <span class="aname"><i style="background:${color(b.key)}"></i>${esc(b.label)}</span>
+      <span class="aw">${pct(b.weight)}</span>
+      <span class="av">${wonH(b.value_krw)}</span>
+      <span class="ar ${tone(b.pl_krw)}">${b.pl_rate != null ? signed(b.pl_rate, pct) : "-"}</span>
+    </div>`)
     .join("");
-  $("#source-legend").innerHTML = "출처별: " + v.by_source.map((b) => `${esc(b.label)} ${krw(b.value_krw)}원 (${pct(b.weight)})`).join(" · ");
+  $("#source-legend").innerHTML = v.by_source
+    .map((b) => `<span>${esc(b.label)} <b>${pct(b.weight)}</b></span>`).join("");
 }
 
 function renderFilters(v) {
@@ -118,16 +112,17 @@ function renderPositions() {
   });
   const price = (p, x) =>
     x == null ? "-" : p.currency === "USD" ? "$" + Number(x).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : num(x, x < 100 ? 4 : 0);
+  $("#pos-count").textContent = `${rows.length}개`;
   $("#positions tbody").innerHTML = rows
     .map((p) => `<tr>
-      <td><span class="cls" style="background:${color(p.asset_class)}">${esc(state.labels[p.asset_class] || p.asset_class)}</span>${esc(p.name)}${p.symbol && !p.manual_id && p.symbol !== p.name ? `<span class="sym">${esc(p.symbol)}</span>` : ""}<span class="src">${esc(srcLabel[p.source] || p.source)}</span>${p.note && !p.manual_id ? `<span class="src">· ${esc(p.note)}</span>` : ""}</td>
+      <td class="nm">${clsTag(p.asset_class)}${esc(p.name)}${p.symbol && !p.manual_id && p.symbol !== p.name ? `<span class="sym">${esc(p.symbol)}</span>` : ""}<span class="src">${esc(srcLabel[p.source] || p.source)}</span>${p.note && !p.manual_id ? `<span class="src">· ${esc(p.note)}</span>` : ""}</td>
       <td class="num">${p.quantity == null ? "-" : num(p.quantity, 8)}</td>
       <td class="num">${price(p, p.avg_price)}</td>
       <td class="num">${price(p, p.last_price)}</td>
-      <td class="num">${krw(p.value_krw)}</td>
+      <td class="num strong">${krw(p.value_krw)}</td>
       <td class="num ${tone(p.pl_krw)}">${signed(p.pl_krw, krw)}</td>
       <td class="num ${tone(p.pl_rate)}">${signed(p.pl_rate, pct)}</td>
-      <td class="num">${pct(p.weight)}<span class="wbar"><i style="width:${Math.min(100, Number(p.weight) * 100)}%;background:${color(p.asset_class)}"></i></span></td>
+      <td class="num">${pct(p.weight)}<span class="wbar"><i style="width:${Math.min(100, Number(p.weight) * 100)}%"></i></span></td>
     </tr>`)
     .join("") || `<tr><td colspan="8" class="muted" style="text-align:center">자산이 없습니다. 아래에서 직접 입력하거나 연동 설정에서 키를 넣어 주세요.</td></tr>`;
   document.querySelectorAll("#positions th").forEach((th) => {
@@ -138,7 +133,6 @@ function renderPositions() {
 
 function renderHistory(rows) {
   const el = $("#history");
-  heroSpark(rows.map((r) => r.total_value_krw));
   if (rows.length < 2) {
     MSChart.unmount(el);
     el.innerHTML = `<div class="empty">스냅샷이 ${rows.length}일치 쌓였습니다. 이틀 이상 쌓이면 추이가 그려집니다.</div>`;
@@ -148,9 +142,7 @@ function renderHistory(rows) {
   el.setAttribute("role", "img"); el.setAttribute("aria-label", "총자산과 투자원금 추이");
   MSChart.mount(el, (t) => ({
     ...MSChart.base(t),
-    grid: { left: 8, right: 16, top: 40, bottom: 8, containLabel: true },
-    legend: { top: 0, left: 0, icon: "roundRect", itemWidth: 14, itemHeight: 4, itemGap: 20,
-      textStyle: { color: t.ink, fontSize: 12, fontFamily: MSChart.font } },
+    grid: { left: 4, right: 8, top: 12, bottom: 4, containLabel: true },
     tooltip: { ...MSChart.base(t).tooltip, trigger: "axis", axisPointer: { type: "line", lineStyle: { color: t.faint, type: [4, 4] } },
       formatter: (ps) => `<b>${rows[ps[0].dataIndex].day}</b>` + ps.map((p) =>
         `<div style="margin-top:4px"><i class="sw" style="background:${p.color}"></i>${esc(p.seriesName)} <b>${krw(p.value)}원</b></div>`).join("") },
@@ -159,31 +151,11 @@ function renderHistory(rows) {
     yAxis: { type: "value", scale: true, ...MSChart.axisCommon(t), axisLabel: { ...MSChart.axisCommon(t).axisLabel, formatter: fmtAxis } },
     series: [
       { name: "총자산", type: "line", data: rows.map((r) => r.total_value_krw), showSymbol: false, smooth: 0.25,
-        lineStyle: { width: 2, color: t.accent }, itemStyle: { color: t.accent }, areaStyle: { color: MSChart.gradient(t.accent, 0.32, 0) } },
+        lineStyle: { width: 2, color: t.accent }, itemStyle: { color: t.accent }, areaStyle: { color: MSChart.gradient(t.accent, 0.10, 0) } },
       { name: "투자원금", type: "line", data: rows.map((r) => r.total_cost_krw), showSymbol: false,
-        lineStyle: { width: 1.5, color: t.muted, type: [5, 4] }, itemStyle: { color: t.muted } },
+        lineStyle: { width: 1, color: t.faint, type: [4, 4] }, itemStyle: { color: t.faint } },
     ],
   }));
-}
-
-// 총자산 카드 오른쪽의 작은 추이 그래프 (최근 90일)
-function heroSpark(vals) {
-  const el = $("#hero-spark");
-  if (!el) return;
-  vals = vals.slice(-90);
-  if (vals.length < 2) { el.innerHTML = ""; return; }
-  const w = 320, h = 96;
-  let lo = Math.min(...vals), hi = Math.max(...vals);
-  if (hi === lo) { hi += 1; lo -= 1; }
-  const pts = vals.map((v, i) => [(i / (vals.length - 1)) * w, 6 + (1 - (v - lo) / (hi - lo)) * (h - 12)]);
-  const d = pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join("");
-  const [lx, ly] = pts[pts.length - 1];
-  el.innerHTML = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
-    <defs><linearGradient id="hero-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".35"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>
-    <path d="${d}L${w} ${h}L0 ${h}Z" fill="url(#hero-fill)"/>
-    <path d="${d}" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
-    <circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="3.5" fill="var(--accent)"/></svg>
-    <span class="muted">최근 ${vals.length}일</span>`;
 }
 
 // ---- 직접 입력 자산 ----
@@ -191,10 +163,10 @@ async function loadManual() {
   const rows = await api("/api/manual-assets");
   $("#manual-table tbody").innerHTML = rows
     .map((a) => `<tr data-id="${a.id}">
-      <td><span class="cls" style="background:${color(a.asset_class)}">${esc(state.labels[a.asset_class])}</span></td>
+      <td>${clsTag(a.asset_class)}</td>
       <td>${esc(a.name)}</td>
-      <td class="num">${a.currency === "USD" ? "$" + num(a.value) : krw(a.value) + "원"}</td>
-      <td class="num">${a.cost == null ? "-" : a.currency === "USD" ? "$" + num(a.cost) : krw(a.cost) + "원"}</td>
+      <td class="num">${a.currency === "USD" ? "$" + num(a.value) : wonH(a.value)}</td>
+      <td class="num">${a.cost == null ? "-" : a.currency === "USD" ? "$" + num(a.cost) : wonH(a.cost)}</td>
       <td class="muted">${esc(a.note || "")}</td>
       <td class="muted">${esc(a.updated_at.slice(0, 10))}</td>
       <td class="num"><button type="button" class="link" data-act="edit">수정</button><button type="button" class="link danger" data-act="del">삭제</button></td>
@@ -283,7 +255,7 @@ function showView(v) {
   document.querySelectorAll("main[id^=view-]").forEach((m) => (m.hidden = m.id !== "view-" + v));
   document.querySelectorAll(".tabs button").forEach((b) => {
     b.classList.toggle("on", b.dataset.view === v);
-    if (!b.title) b.title = b.textContent.replace("✦", "").trim(); // 좁은 화면(아이콘만 보일 때) 이름 표시
+    if (!b.title) b.title = b.textContent.trim(); // 좁은 화면(아이콘만 보일 때) 이름 표시
     if (b.dataset.view === v && $("#page-title")) $("#page-title").textContent = b.title;
   });
   if (v === "settings") loadSettings().catch(showSettingsError);

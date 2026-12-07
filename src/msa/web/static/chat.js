@@ -68,7 +68,7 @@
     // 탭: '연동 설정' 바로 앞에 둡니다 (다른 모듈이 나중에 탭을 넣어도 자리를 지킴)
     const nav = $(".tabs"), btn = document.createElement("button");
     btn.type = "button"; btn.dataset.view = "chat"; btn.className = "tab-claude";
-    btn.innerHTML = `<span aria-hidden="true">✦</span> Claude 비서`;
+    btn.textContent = "Claude 비서";
     btn.addEventListener("click", () => showView("chat"));
     const place = () => {
       const s = nav.querySelector('[data-view="settings"]');
@@ -140,7 +140,7 @@
   function addAssistant() {
     const el = document.createElement("div");
     el.className = "ch-msg bot";
-    el.innerHTML = `<div class="ch-avatar" aria-hidden="true">✦</div><div class="ch-body">
+    el.innerHTML = `<div class="ch-avatar" aria-hidden="true">C</div><div class="ch-body">
       <div class="ch-tools"></div>
       <details class="ch-think" hidden><summary>생각 과정</summary><div class="ch-think-text"></div></details>
       <div class="ch-text"><span class="ch-dots"><i></i><i></i><i></i></span></div>

@@ -14,8 +14,8 @@
 <div class="shell">
 <aside class="side" aria-label="메뉴">
   <div class="brand">
-    <span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8f96ff"/><stop offset="1" stop-color="#4fd1c5"/></linearGradient></defs><rect width="32" height="32" rx="9" fill="url(#lg)"/><path d="M8 21.5l5-6 4 3.5 7-9" fill="none" stroke="#0b0e14" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-    <div class="brand-txt"><b>MS 자산 비서</b><small>Private Wealth</small></div>
+    <span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="1" y="1" width="22" height="22" rx="6" fill="currentColor"/><path d="M6 16.5l4-4.5 3 2.5 5-6" fill="none" stroke="var(--logo-ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+    <div class="brand-txt"><b>MS 자산 비서</b><small>개인 자산 장부</small></div>
   </div>
   <nav class="tabs">
     <button type="button" data-view="dash" class="on">대시보드</button>
@@ -55,63 +55,50 @@
   </div>
   <div id="warnings" class="warn" hidden></div>
 
-  <section class="summary">
-    <div class="card big hero">
-      <div class="hero-main">
-        <div class="label">총자산</div>
-        <div id="total-value" class="value">-</div>
-        <div id="total-pl" class="sub">-</div>
-      </div>
-      <div id="hero-spark" class="hero-spark"></div>
+  <section class="kpis card" aria-label="요약">
+    <div class="kpi kpi-main">
+      <div class="label">총자산</div>
+      <div id="total-value" class="value">-</div>
     </div>
-    <div class="card">
+    <div class="kpi">
+      <div class="label">평가손익 <span class="muted">투자원금 대비</span></div>
+      <div id="total-pl" class="value sm">-</div>
+    </div>
+    <div class="kpi">
       <div class="label">투자원금</div>
       <div id="total-cost" class="value sm">-</div>
       <div class="sub muted">원금을 입력한 자산만 합산</div>
     </div>
-    <div class="card">
+    <div class="kpi">
       <div class="label">USD/KRW</div>
       <div id="fx" class="value sm">-</div>
-      <div class="sub muted">달러 자산 원화 환산에 사용</div>
+      <div class="sub muted">달러 자산 원화 환산</div>
     </div>
   </section>
 
-  <section class="card">
-    <div class="card-head"><h2>자산군 비중</h2></div>
-    <div class="mix">
-      <div id="class-donut" class="donut" role="img" aria-label="자산군 비중 도넛 차트"></div>
-      <div class="mix-side">
-        <div id="class-bar" class="stackbar" role="img" aria-label="자산군 비중"></div>
-        <div id="class-legend" class="legend"></div>
+  <div class="dash-grid">
+    <section class="card trend-card">
+      <div class="card-head">
+        <h2>총자산 추이</h2>
+        <span class="muted">하루 한 번 저장된 기록 기준</span>
+        <span class="key push"><i class="k-total"></i>총자산<i class="k-cost"></i>투자원금</span>
       </div>
-    </div>
-    <div id="source-legend" class="legend muted-legend"></div>
-  </section>
+      <div id="history"></div>
+    </section>
 
-  <section class="card">
-    <div class="card-head">
-      <h2>총자산 추이</h2>
-      <span class="muted">하루 한 번 저장된 스냅샷 기준</span>
-    </div>
-    <div id="history"></div>
-  </section>
-
-  <section class="card">
-    <div class="card-head">
-      <h2>시세 조회</h2>
-      <span class="muted">국내 6자리 코드, 미국 티커, 코인 심볼을 쉼표로 구분 (예: 005930, AAPL, BTC)</span>
-    </div>
-    <form id="quote-form" class="row">
-      <input name="q" class="grow-input" placeholder="005930, AAPL, BTC" maxlength="200" autocomplete="off">
-      <button type="submit" class="primary">조회</button>
-    </form>
-    <div id="quote-result" class="quote-grid"></div>
-  </section>
+    <section class="card mix-card">
+      <div class="card-head"><h2>자산 구성</h2><span class="muted" id="class-count"></span></div>
+      <div id="class-bar" class="stackbar" role="img" aria-label="자산군 비중"></div>
+      <div id="class-legend" class="alloc"></div>
+      <div id="source-legend" class="src-line"></div>
+    </section>
+  </div>
 
   <section class="card">
     <div class="card-head">
       <h2>보유 자산</h2>
-      <div id="filters" class="filters"></div>
+      <span class="muted" id="pos-count"></span>
+      <div id="filters" class="filters push"></div>
     </div>
     <div class="table-wrap">
       <table id="positions">
@@ -121,8 +108,8 @@
             <th data-sort="quantity" class="num">수량</th>
             <th data-sort="avg_price" class="num">평균가</th>
             <th data-sort="last_price" class="num">현재가</th>
-            <th data-sort="value_krw" class="num">평가금액(원)</th>
-            <th data-sort="pl_krw" class="num">손익(원)</th>
+            <th data-sort="value_krw" class="num">평가금액</th>
+            <th data-sort="pl_krw" class="num">손익</th>
             <th data-sort="pl_rate" class="num">수익률</th>
             <th data-sort="weight" class="num">비중</th>
           </tr>
@@ -132,31 +119,45 @@
     </div>
   </section>
 
-  <section class="card" id="manual">
-    <div class="card-head">
-      <h2>직접 입력 자산</h2>
-      <span class="muted">부동산, 예금, 금 등 연동이 없는 자산. 시세가 바뀌면 평가금액을 고쳐 주세요.</span>
-    </div>
-    <form id="manual-form" class="mform" autocomplete="off">
-      <input type="hidden" name="id">
-      <label>자산군<select name="asset_class" required></select></label>
-      <label class="grow">이름<input name="name" required maxlength="100" placeholder="예: 서울 아파트"></label>
-      <label>통화<select name="currency"><option>KRW</option><option>USD</option></select></label>
-      <label>평가금액<input name="value" required inputmode="decimal" placeholder="850000000"></label>
-      <label>원금(선택)<input name="cost" inputmode="decimal" placeholder="720000000"></label>
-      <label class="grow">메모(선택)<input name="note" maxlength="500"></label>
-      <div class="mbtns">
-        <button type="submit" class="primary">추가</button>
-        <button type="button" id="manual-cancel" hidden>취소</button>
+  <div class="dash-tools">
+    <section class="card" id="quote-card">
+      <div class="card-head">
+        <h2>시세 조회</h2>
+        <span class="muted">국내 6자리 코드, 미국 티커, 코인 심볼을 쉼표로 구분</span>
       </div>
-    </form>
-    <div class="table-wrap">
-      <table id="manual-table">
-        <thead><tr><th>자산군</th><th>이름</th><th class="num">평가금액</th><th class="num">원금</th><th>메모</th><th>수정일</th><th></th></tr></thead>
-        <tbody></tbody>
-      </table>
-    </div>
-  </section>
+      <form id="quote-form" class="row">
+        <input name="q" class="grow-input" placeholder="005930, AAPL, BTC" maxlength="200" autocomplete="off" aria-label="종목 코드">
+        <button type="submit" class="primary">조회</button>
+      </form>
+      <div id="quote-result" class="quote-grid"></div>
+    </section>
+
+    <section class="card" id="manual">
+      <div class="card-head">
+        <h2>직접 입력 자산</h2>
+        <span class="muted">부동산, 예금, 금처럼 연동이 없는 자산. 시세가 바뀌면 평가금액을 고쳐 주세요.</span>
+      </div>
+      <form id="manual-form" class="mform" autocomplete="off">
+        <input type="hidden" name="id">
+        <label>자산군<select name="asset_class" required></select></label>
+        <label class="grow">이름<input name="name" required maxlength="100" placeholder="서울 아파트"></label>
+        <label>통화<select name="currency"><option>KRW</option><option>USD</option></select></label>
+        <label>평가금액<input name="value" required inputmode="decimal" placeholder="850000000"></label>
+        <label>원금 (선택)<input name="cost" inputmode="decimal" placeholder="720000000"></label>
+        <label class="grow">메모 (선택)<input name="note" maxlength="500"></label>
+        <div class="mbtns">
+          <button type="submit" class="primary">추가</button>
+          <button type="button" id="manual-cancel" hidden>취소</button>
+        </div>
+      </form>
+      <div class="table-wrap">
+        <table id="manual-table">
+          <thead><tr><th>자산군</th><th>이름</th><th class="num">평가금액</th><th class="num">원금</th><th>메모</th><th>수정일</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
 </main>
 
 <main id="view-market" hidden>
