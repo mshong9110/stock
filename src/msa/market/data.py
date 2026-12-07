@@ -83,7 +83,10 @@ def parse_fred_csv(text: str) -> Series:
 
 async def fetch_fred(http: httpx.AsyncClient, series_id: str, years: int = 3) -> Series:
     start = (date.today() - timedelta(days=365 * years)).isoformat()
-    r = await http.get(FRED_CSV, params={"id": series_id, "cosd": start})
+    # FRED 는 직접 정한 User-Agent(앱 이름·브라우저 흉내 모두)에 응답하지 않고 연결을 붙잡아 두므로
+    # FRED 요청만 httpx 기본 User-Agent 를 씁니다 (2026-12 확인).
+    r = await http.get(FRED_CSV, params={"id": series_id, "cosd": start},
+                       headers={"User-Agent": f"python-httpx/{httpx.__version__}"})
     r.raise_for_status()
     s = parse_fred_csv(r.text)
     if not s.points:

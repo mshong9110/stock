@@ -271,13 +271,13 @@ class BriefingService:
                     self.bars[sym] = (bars, cur, "토스증권")
                     return trend_view(sym, D.closes(bars), cur, "토스증권", False)
                 except Exception as e:  # noqa: BLE001
-                    return {"symbol": sym, "name": NAMES.get(sym, sym), "error": str(e)[:160]}
+                    return {"symbol": sym, "name": NAMES.get(sym, sym), "error": (str(e) or type(e).__name__)[:160]}
 
             async def one_feed(key, label, url):
                 try:
                     return {"key": key, "label": label, "url": url, "items": await D.fetch_feed(http, url), "error": None}
                 except Exception as e:  # noqa: BLE001
-                    return {"key": key, "label": label, "url": url, "items": [], "error": str(e)[:160]}
+                    return {"key": key, "label": label, "url": url, "items": [], "error": (str(e) or type(e).__name__)[:160]}
 
             ind_res, etfs, reports = await asyncio.gather(
                 asyncio.gather(*(one_ind(i) for i in INDICATORS), return_exceptions=True),
@@ -287,7 +287,7 @@ class BriefingService:
         inds: dict[str, dict] = {}
         for ind, r in zip(INDICATORS, ind_res):
             if isinstance(r, Exception):
-                errors.append(f"{ind.label}: {str(r)[:120]}")
+                errors.append(f"{ind.label}: {(str(r) or type(r).__name__)[:120]}")
             elif r:
                 inds[ind.key] = r
         notes = []
