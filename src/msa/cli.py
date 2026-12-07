@@ -14,7 +14,13 @@ import asyncio
 import logging
 import sys
 
-from msa.broker.toss.errors import TossApiError
+import truststore
+
+# 백신(Norton 등)의 HTTPS 검사 인증서처럼 OS 에만 등록된 루트 인증서도 신뢰하도록
+# certifi 대신 OS 인증서 저장소를 씁니다.
+truststore.inject_into_ssl()
+
+from msa.broker.toss.errors import TossApiError  # noqa: E402
 from msa.config import load_settings
 from msa.gateway import build_gateway
 
