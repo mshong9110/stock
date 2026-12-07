@@ -1,3 +1,5 @@
+import os
+
 import httpx
 import pytest
 import respx
@@ -10,6 +12,17 @@ BASE = "https://openapi.tossinvest.com"
 
 async def _nosleep(_):
     return None
+
+
+@pytest.fixture(autouse=True)
+def _isolate_env(monkeypatch):
+    """개발 PC 의 실제 .env·환경 변수(실제 키)가 테스트에 섞이지 않도록 막습니다."""
+    from msa.config import Settings
+
+    monkeypatch.setitem(Settings.model_config, "env_file", None)
+    for k in list(os.environ):
+        if k.startswith(("TOSS_", "UPBIT_", "MSA_", "ANTHROPIC_", "ECOS_", "MOLIT_")):
+            monkeypatch.delenv(k)
 
 
 @pytest.fixture

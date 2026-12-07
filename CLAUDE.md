@@ -33,7 +33,7 @@ tests/               pytest (respx 로 HTTP 모킹, 실제 API 호출 없음)
 ## 실행과 테스트
 
 ```bash
-pip install -e '.[dev]'
+pip install -e ".[dev]"
 msa serve --mock     # 키 없이 모의 데이터로 웹 UI (http://127.0.0.1:8765)
 msa                  # 실제 연동으로 실행
 pytest               # 변경 후 반드시 통과 확인
@@ -68,7 +68,7 @@ UI 를 바꾸면 `msa serve --mock` 으로 띄워 화면을 직접 확인합니�
 
 ## 작업 흐름 (초안 단계 규칙)
 
-- 완성된 작업은 사용자 확인을 기다리지 않고 바로 `main` 에 합칩니다 (`pytest` 통과 후).
-- 합친 뒤 PC 폴더 `C:\Users\hong\Desktop\code\stock` 에도 반영합니다 (`git pull`). PC 가 꺼져 있거나 연결되지 않으면 반영하지 못했다고 분명히 알립니다.
+- 클라우드 세션: 완성된 작업은 사용자 확인을 기다리지 않고 바로 `main` 에 합칩니다 (`pytest` 통과 후). 합친 뒤 PC 폴더 `C:\Users\hong\Desktop\code\stock` 에도 반영합니다 (`git pull`). PC 가 꺼져 있거나 연결되지 않으면 반영하지 못했다고 분명히 알립니다.
+- 로컬 세션 (PC 의 `C:\Users\hong\Desktop\code\stock` 에서 직접 작업할 때): `pytest` 통과 후 커밋·푸시하기 전에 사용자에게 먼저 묻습니다.
 - 커밋 메시지는 한국어로 무엇을 바꿨는지 한 줄 요약합니다.
 - 실주문 차단과 리스크 한도 규칙은 이 흐름에서도 예외 없이 유지합니다.
