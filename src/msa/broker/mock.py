@@ -63,7 +63,8 @@ class MockBroker:
                     market_value=mv, profit_loss=mv - cost, profit_rate=(mv - cost) / cost,
                 )
             )
-        return PortfolioSnapshot(purchase_krw=krw, purchase_usd=usd, holdings=holdings)
+        return PortfolioSnapshot(purchase_krw=krw, purchase_usd=usd, holdings=holdings,
+                                 cash={"KRW": Decimal(2400000)})
 
     async def get_usd_krw(self) -> Decimal:
         return Decimal("1400.00")

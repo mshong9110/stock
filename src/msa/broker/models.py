@@ -56,6 +56,8 @@ class PortfolioSnapshot(BaseModel):
     purchase_krw: Decimal = Decimal(0)
     purchase_usd: Decimal | None = None
     holdings: list[Holding] = []
+    # 통화별 현금 (토스: 주문 가능 금액). 0 인 통화는 넣지 않습니다.
+    cash: dict[str, Decimal] = {}
 
 
 class OrderRequest(BaseModel):

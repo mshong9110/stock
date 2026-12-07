@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import logging
 from decimal import Decimal
 from typing import Any
 
+import httpx
+
 from msa.broker.models import Account, Holding, OrderRequest, PortfolioSnapshot, Quote
 from msa.broker.toss.client import TossClient
+from msa.broker.toss.errors import TossApiError
+
+log = logging.getLogger(__name__)
 
 
 def _dec(v: Any) -> Decimal | None:
@@ -82,7 +88,23 @@ class TossBroker:
             purchase_krw=_dec(purchase.get("krw")) or Decimal(0),
             purchase_usd=_dec(purchase.get("usd")),
             holdings=holdings,
+            cash=await self._cash(),
         )
+
+    async def _cash(self) -> dict[str, Decimal]:
+        """통화별 현금 주문 가능 금액. 보유 종목 응답에는 예수금이 없어 buying-power 로 대신합니다.
+        실패해도 보유 종목 조회는 살리기 위해 해당 통화만 빼고 경고를 남깁니다."""
+        out: dict[str, Decimal] = {}
+        for cur in ("KRW", "USD"):
+            try:
+                d = await self.client.get_buying_power(currency=cur)
+            except (TossApiError, httpx.HTTPError) as e:
+                log.warning("토스 %s 주문가능금액 조회 실패: %s", cur, e)
+                continue
+            amt = _dec((d or {}).get("cashBuyingPower"))
+            if amt:
+                out[cur] = amt
+        return out
 
     async def get_usd_krw(self) -> Decimal:
         d = await self.client.get_exchange_rate("USD", "KRW")

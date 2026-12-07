@@ -35,12 +35,41 @@ async def test_portfolio_parsing_and_account_autoselect(mock, client):
         return_value=httpx.Response(200, json={"result": [{"accountSeq": 9, "accountType": "BROKERAGE"}]})
     )
     hr = mock.get("/api/v1/holdings").mock(return_value=httpx.Response(200, json=HOLDINGS))
+    mock.get("/api/v1/buying-power", params={"currency": "KRW"}).mock(
+        return_value=httpx.Response(200, json={"result": {"currency": "KRW", "cashBuyingPower": "3035008"}})
+    )
+    mock.get("/api/v1/buying-power", params={"currency": "USD"}).mock(
+        return_value=httpx.Response(200, json={"result": {"currency": "USD", "cashBuyingPower": "0"}})
+    )
     b = TossBroker(client())
     p = await b.get_portfolio()
     assert hr.calls[0].request.headers["X-Tossinvest-Account"] == "9"
     assert p.purchase_usd == Decimal("1500.5")
     h = p.holdings[0]
     assert (h.symbol, h.quantity, h.profit_rate, h.market) == ("AAPL", Decimal("3.5"), Decimal("0.1505"), "US")
+    assert p.cash == {"KRW": Decimal("3035008")}  # 0 인 달러는 빠짐
+
+
+async def test_portfolio_keeps_holdings_when_cash_fails(mock, client):
+    token_route(mock)
+    mock.get("/api/v1/accounts").mock(
+        return_value=httpx.Response(200, json={"result": [{"accountSeq": 9, "accountType": "BROKERAGE"}]})
+    )
+    mock.get("/api/v1/holdings").mock(return_value=httpx.Response(200, json=HOLDINGS))
+    mock.get("/api/v1/buying-power").mock(
+        return_value=httpx.Response(400, json={"error": {"code": "invalid-request", "message": "bad"}})
+    )
+    p = await TossBroker(client()).get_portfolio()
+    assert len(p.holdings) == 1 and p.cash == {}
+
+
+async def test_toss_source_adds_cash_positions():
+    from msa.assets.models import AssetClass
+    from msa.assets.sources import StockBrokerSource
+    from msa.broker.mock import MockBroker
+
+    cash = [x for x in await StockBrokerSource(MockBroker()).positions() if x.asset_class == AssetClass.CASH]
+    assert [(x.symbol, x.name, x.value) for x in cash] == [("KRW", "토스증권 원화", Decimal(2400000))]
 
 
 async def test_gateway_blocks_orders_by_default(mock, client):

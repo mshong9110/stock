@@ -1,6 +1,6 @@
 """자산 출처(Source). 각 출처는 Position 목록을 돌려줍니다.
 
-- TossSource: 토스증권 보유 주식 (국내/미국)
+- TossSource: 토스증권 보유 주식 (국내/미국) + 현금 주문 가능 금액
 - UpbitSource: 업비트 코인 + 원화 예수금
 - ManualSource: 직접 입력한 부동산·현금·기타 자산 (SQLite)
 """
@@ -48,6 +48,18 @@ class StockBrokerSource:
                     last_price=h.last_price,
                     value=value,
                     cost=h.quantity * h.avg_price if h.avg_price is not None else None,
+                )
+            )
+        for cur, amt in snap.cash.items():
+            out.append(
+                Position(
+                    source=self.name,
+                    asset_class=AssetClass.CASH,
+                    symbol=cur,
+                    name=f"{self.label} {'원화' if cur == 'KRW' else '달러'}",
+                    currency=cur,
+                    value=amt,
+                    cost=amt,
                 )
             )
         return out
