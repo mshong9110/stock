@@ -294,6 +294,7 @@
       </div>
     </div>
     <div id="sim-data" class="sim-data"></div>
+    <div id="sim-groups" class="sim-groups" role="group" aria-label="전략 묶음"></div>
     <div id="sim-chart" class="chart sim-chart" role="img" aria-label="전략별 평가금액 추이"></div>
     <div class="table-wrap">
       <table id="sim-table">
@@ -308,17 +309,27 @@
             <th class="num" title="변동성 대비 수익. 높을수록 덜 흔들리며 벌었다는 뜻 (무위험 수익률 0% 가정)">샤프</th>
             <th class="num" title="매달 시작점을 바꿔 3년씩 보유했을 때 S&amp;P 500보다 연평균이 높았던 비율">3년 보유 시 S&amp;P 500 이긴 비율</th>
             <th class="num" title="기간을 반으로 나눈 연평균. 한쪽에서만 좋았다면 운일 가능성">전반 · 후반</th>
-            <th class="num">거래 · 비용</th>
+            <th class="num" title="기간 중 주식·채권 등을 들고 있던 평균 비중. 나머지는 이자 없는 현금">거래 · 비용 · 투자 비중</th>
           </tr>
         </thead>
         <tbody></tbody>
       </table>
     </div>
+    <button type="button" id="sim-more" class="sim-more" hidden></button>
     <details class="sim-years">
       <summary>연도별 수익률</summary>
       <div class="table-wrap"><table id="sim-yearly"><thead></thead><tbody></tbody></table></div>
     </details>
     <p class="muted sim-note" id="sim-note"></p>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>AI 추천 (Claude)</h2>
+      <span class="muted">매달 말 Claude 가 그날까지의 지표만 보고 ETF 를 고릅니다. 모의투자 전용 · 투자 권유가 아닙니다</span>
+      <button type="button" id="sim-ai-run" class="push">지금 판단 받기</button>
+    </div>
+    <div id="sim-ai" class="sim-ai"></div>
   </section>
 
   <section class="card">

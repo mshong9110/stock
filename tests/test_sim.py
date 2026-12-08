@@ -127,3 +127,100 @@ def test_sim_api_flow_in_mock_mode(tmp_path):
         assert c.post("/api/sim/paper", json={"strategies": ["nope"]}, headers=h).status_code == 422
         assert c.delete(f"/api/sim/paper/{ids[0]}", headers=h).json() == {"ok": True}
         assert len(c.get("/api/sim/paper").json()["accounts"]) == 1
+
+
+def test_fifty_strategies_with_unique_keys():
+    from msa.sim.strategies import GROUPS
+
+    assert len(STRATEGIES) == 50 and len(BY_KEY) == 50
+    assert all(s.group in GROUPS for s in STRATEGIES)
+    assert any(s.schedule == "daily" for s in STRATEGIES)
+
+
+def test_indicators_do_not_use_future_bars():
+    """지표를 전체 데이터로 계산한 값과 그날까지만 잘라 계산한 값이 같아야 합니다."""
+    rows = synthetic("SPY", date(2015, 1, 1), date(2016, 6, 30))
+    fx = synthetic(FX, date(2015, 1, 1), date(2016, 6, 30))
+    full = E.build_panel({"SPY": rows}, fx)
+    i = 250
+    cut = E.build_panel({"SPY": rows[: i + 1]}, fx)
+    a, b = E.Ctx(full, i), E.Ctx(cut, i)
+    for name, args, part in [("sma", (20,), None), ("ema", (12,), None), ("rsi", (2,), None), ("rsi", (14,), None),
+                             ("bb", (20, 2), 0), ("macd", (12, 26, 9), 2), ("wr", (14,), None),
+                             ("hh", (20,), None), ("ll", (20,), None)]:
+        assert a.ind("SPY", name, *args, part=part) == pytest.approx(b.ind("SPY", name, *args, part=part)), name
+
+
+class _FakeBlock:
+    type = "text"
+
+    def __init__(self, text):
+        self.text = text
+
+
+class _FakeResp:
+    def __init__(self, text):
+        self.content = [_FakeBlock(text)]
+        self.stop_reason = "end_turn"
+        self.model = "claude-opus-5-5"
+        self.usage = type("U", (), {"input_tokens": 10, "output_tokens": 5})()
+
+
+class _FakeClient:
+    def __init__(self, data):
+        import json
+
+        self.calls = []
+        outer = self
+
+        class _M:
+            async def create(self, **kw):
+                outer.calls.append(kw)
+                return _FakeResp(json.dumps(data))
+
+        self.beta = type("B", (), {"messages": _M()})()
+
+
+def test_ai_strategy_paper_only_and_follows_saved_decisions(tmp_path):
+    import asyncio
+
+    from msa.sim import ai as AI
+    from msa.sim.service import SimService
+
+    sv = SimService(tmp_path / "s.sqlite3", lambda: None, mock=True)
+    asyncio.run(sv.updater.run())
+    assert AI.AI_KEY not in BY_KEY  # 백테스트 목록에는 없음
+    data = {"summary": "테스트", "picks": [
+        {"symbol": "SPY", "weight": 0.9, "reason": "a"}, {"symbol": "TQQQ", "weight": 0.5, "reason": "레버리지는 후보 아님"},
+        {"symbol": "GLD", "weight": 0.6, "reason": "b"}]}
+    fake = _FakeClient(data)
+    out = asyncio.run(sv.ai_decide(fake, "claude-opus-5-5"))
+    kw = fake.calls[0]
+    assert kw["fallbacks"] == "default" and kw["thinking"] == {"type": "adaptive"}
+    assert "TQQQ" not in kw["output_config"]["format"]["schema"]["properties"]["picks"]["items"]["properties"]["symbol"]["enum"]
+    d = out["decision"]
+    assert [x["symbol"] for x in d["picks"]] == ["SPY", "GLD"]
+    assert sum(x["weight"] for x in d["picks"]) == pytest.approx(1.0)  # 합이 1을 넘으면 줄임
+    # 같은 달에는 다시 묻지 않음
+    assert asyncio.run(sv.ai_decide(fake, "m"))["skipped"] and len(fake.calls) == 1
+    # 저장된 판단을 따르는 전략: 판단일 전에는 현금, 이후 그 비중
+    s = AI.strategy(sv.store.ai_list())
+    p = sv._panel(date.today() - timedelta(days=500))
+    i = p.dates.index(date.fromisoformat(d["date"]))
+    assert s.decide(E.Ctx(p, i - 1), 0) == {}
+    assert s.decide(E.Ctx(p, i), 0) == {"SPY": pytest.approx(0.9 / 1.5), "GLD": pytest.approx(0.6 / 1.5)}
+    ids = sv.paper_create([AI.AI_KEY])
+    assert sv.paper()["accounts"][0]["name"].startswith("AI")
+    assert ids
+
+
+def test_ai_decide_needs_key(tmp_path):
+    app = create_app(Settings(MSA_DATA_DIR=tmp_path, MSA_MOCK=True), background=False)
+    with TestClient(app) as c:
+        st = c.get("/api/sim/ai").json()
+        assert st["has_key"] is False and st["decisions"] == []
+        r = c.post("/api/sim/ai/decide", headers={"X-MSA": "1"})
+        assert r.status_code == 409 and "키" in r.json()["detail"]
+        meta = c.get("/api/sim/meta").json()
+        ai = [s for s in meta["strategies"] if s["key"] == "ai_claude"]
+        assert ai and ai[0]["paper_only"]

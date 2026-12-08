@@ -11,10 +11,11 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
+from msa.sim import ai as AI
 from msa.sim import engine as E
 from msa.sim.metrics import summarize
 from msa.sim.prices import PriceStore, PriceUpdater
-from msa.sim.strategies import BY_KEY, STRATEGIES
+from msa.sim.strategies import BY_KEY, GROUPS, STRATEGIES
 from msa.sim.universe import ASSETS, BENCH_KR, BENCH_US, BY_SYMBOL, FX, name_of
 
 CAPITAL = 10_000_000.0  # 전략마다 가상 원금 1,000만 원
@@ -96,8 +97,8 @@ class SimService:
             m = summarize(r.dates, r.equity, benches)
             xs, ys = _thin(r.dates, r.equity)
             out.append({
-                "key": s.key, "name": s.name, "desc": s.desc, "group": s.group,
-                "metrics": m,
+                "key": s.key, "name": s.name, "desc": s.desc, "group": s.group, "source": s.source,
+                "schedule": s.schedule, "metrics": m, "exposure": round(r.exposure, 3),
                 "trades": len(r.trades), "costs": round(r.costs),
                 "turnover_per_year": r.turnover / CAPITAL / max((dates[-1] - dates[0]).days / 365.25, 1e-9),
                 "series": ys,
@@ -111,19 +112,48 @@ class SimService:
             "start": dates[0].isoformat(), "end": dates[-1].isoformat(), "capital": CAPITAL,
             "dates": xs, "strategies": out, "late_listed": late,
             "missing": [a.symbol for a in ASSETS if a.symbol not in p.first],
-            "costs": E.COSTS, "mock": self.mock,
+            "costs": E.COSTS, "mock": self.mock, "groups": GROUPS,
         }
+
+    # ---- AI 추천 (모의투자 전용) --------------------------------------------
+    def _strategy(self, key: str) -> E.Strategy | None:
+        if key == AI.AI_KEY:
+            return AI.strategy(self.store.ai_list())
+        return BY_KEY.get(key)
+
+    def ai_status(self) -> dict:
+        ds = self.store.ai_list()
+        has_acct = any(a["strategy"] == AI.AI_KEY for a in self.store.paper_list())
+        try:
+            p = self._panel(date.today() - timedelta(days=WARMUP_DAYS))
+            due = AI.is_due(p, ds)
+        except NotReady:
+            due = False
+        return {"decisions": ds[::-1][:24], "due": due and has_acct, "has_account": has_acct}
+
+    async def ai_decide(self, client, model: str, force: bool = False) -> dict:
+        """다음 판단을 받아 저장합니다. 처음이면 마지막 거래일, 이후엔 지난 달 말 종가 기준."""
+        ds = self.store.ai_list()
+        p = self._panel(date.today() - timedelta(days=WARMUP_DAYS))
+        if not force and ds and not AI.is_due(p, ds):
+            return {"skipped": True, "decision": ds[-1]}
+        me = AI.last_month_end(p)
+        d = p.dates[-1] if not ds or force or me is None else me
+        out = await AI.decide(client, model, AI.snapshot(p, p.dates.index(d)))
+        self.store.ai_save(d, out.pop("model"), out)
+        self._cache.clear()
+        return {"skipped": False, "decision": self.store.ai_list()[-1]}
 
     # ---- 모의투자 ---------------------------------------------------------
     def paper_create(self, keys: list[str], today: date | None = None) -> list[int]:
         today = today or date.today()
-        bad = [k for k in keys if k not in BY_KEY]
+        bad = [k for k in keys if k not in BY_KEY and k != AI.AI_KEY]
         if bad or not keys:
             raise ValueError("알 수 없는 전략: " + ", ".join(bad) if bad else "전략을 하나 이상 고르세요.")
         # 같은 날 같은 전략은 한 번만
         have = {(a["strategy"], a["start"]) for a in self.store.paper_list()}
         keys = [k for k in dict.fromkeys(keys) if (k, today.isoformat()) not in have]
-        return [self.store.paper_add(k, today, CAPITAL, BY_KEY[k].version) for k in keys]
+        return [self.store.paper_add(k, today, CAPITAL, self._strategy(k).version) for k in keys]
 
     def paper_delete(self, id_: int) -> bool:
         return self.store.paper_delete(id_)
@@ -140,8 +170,9 @@ class SimService:
         out = []
         bench_cache: dict[int, dict[str, E.Result]] = {}
         for a, st in zip(accts, starts):
-            s = BY_KEY.get(a["strategy"])
-            base = {**a, "name": s.name if s else a["strategy"], "desc": s.desc if s else ""}
+            s = self._strategy(a["strategy"])
+            base = {**a, "name": s.name if s else a["strategy"], "desc": s.desc if s else "",
+                    "group": s.group if s else None}
             i0 = p.index_on_or_after(st)
             if s is None:
                 out.append({**base, "status": "unknown", "note": "지금은 없는 전략입니다."})

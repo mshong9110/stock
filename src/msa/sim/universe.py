@@ -14,7 +14,8 @@ class Asset:
     symbol: str
     name: str
     market: str  # KR | US
-    kind: str  # equity | bond | gold
+    kind: str  # equity | bond | gold | commodity | cash | lever
+    pick: bool = True  # '추천' 전략(모멘텀 상위 등)의 후보인지. 자산배분 전략 전용 ETF 는 False
 
     @property
     def currency(self) -> str:
@@ -56,6 +57,22 @@ ASSETS: list[Asset] = [
     Asset("IEF", "미 국채 7-10년", "US", "bond"),
     Asset("TLT", "미 국채 20년+", "US", "bond"),
     Asset("GLD", "금", "US", "gold"),
+    # 유명 자산배분 전략에 쓰는 ETF (추천 후보에는 넣지 않음)
+    Asset("AGG", "미국 종합채권", "US", "bond", False),
+    Asset("TIP", "미국 물가연동채", "US", "bond", False),
+    Asset("SHY", "미 국채 1-3년", "US", "bond", False),
+    Asset("BIL", "미 단기국채(현금성)", "US", "cash", False),
+    Asset("LQD", "미국 투자등급 회사채", "US", "bond", False),
+    Asset("HYG", "미국 하이일드 채권", "US", "bond", False),
+    Asset("DBC", "원자재", "US", "commodity", False),
+    Asset("VGK", "유럽", "US", "equity", False),
+    Asset("EWJ", "일본", "US", "equity", False),
+    Asset("IWD", "미국 대형 가치주", "US", "equity", False),
+    Asset("IWN", "미국 소형 가치주", "US", "equity", False),
+    # 레버리지 (원금 손실 위험이 큼)
+    Asset("UPRO", "S&P 500 3배", "US", "lever", False),
+    Asset("TMF", "미 국채 20년+ 3배", "US", "lever", False),
+    Asset("TQQQ", "나스닥 100 3배", "US", "lever", False),
 ]
 BY_SYMBOL: dict[str, Asset] = {a.symbol: a for a in ASSETS}
 

@@ -25,7 +25,7 @@ log = logging.getLogger(__name__)
 MAX_PAGES = 25  # 200개씩, 최대 약 20년
 STALE_SEC = 6 * 3600
 
-Row = tuple  # (date, open, close)
+Row = tuple  # (date, open, high, low, close)
 
 
 class PriceStore:
@@ -37,14 +37,20 @@ class PriceStore:
                 """
                 CREATE TABLE IF NOT EXISTS sim_bars (
                     symbol TEXT NOT NULL, d TEXT NOT NULL, o REAL NOT NULL, c REAL NOT NULL,
-                    PRIMARY KEY (symbol, d));
+                    h REAL, l REAL, PRIMARY KEY (symbol, d));
                 CREATE TABLE IF NOT EXISTS sim_meta (
                     symbol TEXT PRIMARY KEY, updated_at REAL NOT NULL);
                 CREATE TABLE IF NOT EXISTS sim_paper (
                     id INTEGER PRIMARY KEY AUTOINCREMENT, strategy TEXT NOT NULL, start TEXT NOT NULL,
                     capital REAL NOT NULL, version TEXT NOT NULL, created_at TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS sim_ai (
+                    d TEXT PRIMARY KEY, created_at TEXT NOT NULL, model TEXT NOT NULL, data TEXT NOT NULL);
                 """
             )
+            cols = {r[1] for r in c.execute("PRAGMA table_info(sim_bars)")}
+            for col in ("h", "l"):  # 이전 버전 캐시: 고가·저가 칸 추가 (다음 갱신 때 전체를 다시 받음)
+                if col not in cols:
+                    c.execute(f"ALTER TABLE sim_bars ADD COLUMN {col} REAL")
 
     def _db(self) -> sqlite3.Connection:
         return sqlite3.connect(self.path)
@@ -52,30 +58,47 @@ class PriceStore:
     def upsert(self, symbol: str, rows: list[Row]) -> None:
         with self._db() as c:
             c.executemany(
-                "INSERT OR REPLACE INTO sim_bars(symbol, d, o, c) VALUES (?,?,?,?)",
-                [(symbol, d.isoformat(), float(o), float(cl)) for d, o, cl in rows],
+                "INSERT OR REPLACE INTO sim_bars(symbol, d, o, h, l, c) VALUES (?,?,?,?,?,?)",
+                [(symbol, d.isoformat(), float(o), float(h), float(lo), float(cl)) for d, o, h, lo, cl in rows],
             )
             c.execute("INSERT OR REPLACE INTO sim_meta(symbol, updated_at) VALUES (?,?)", (symbol, time.time()))
 
     def load(self, symbols: list[str], since: date | None = None) -> dict[str, list[Row]]:
         out: dict[str, list[Row]] = {s: [] for s in symbols}
-        q = "SELECT symbol, d, o, c FROM sim_bars WHERE symbol IN (%s)" % ",".join("?" * len(symbols))
+        q = "SELECT symbol, d, o, h, l, c FROM sim_bars WHERE symbol IN (%s)" % ",".join("?" * len(symbols))
         args: list[Any] = list(symbols)
         if since:
             q += " AND d >= ?"
             args.append(since.isoformat())
         with self._db() as c:
-            for sym, d, o, cl in c.execute(q + " ORDER BY symbol, d", args):
-                out[sym].append((date.fromisoformat(d), o, cl))
+            for sym, d, o, h, lo, cl in c.execute(q + " ORDER BY symbol, d", args):
+                out[sym].append((date.fromisoformat(d), o, h if h is not None else max(o, cl),
+                                 lo if lo is not None else min(o, cl), cl))
         return out
 
     def summary(self) -> dict[str, dict]:
         with self._db() as c:
             rows = c.execute(
-                "SELECT b.symbol, MIN(b.d), MAX(b.d), COUNT(*), m.updated_at FROM sim_bars b "
+                "SELECT b.symbol, MIN(b.d), MAX(b.d), COUNT(*), m.updated_at, SUM(b.h IS NULL) FROM sim_bars b "
                 "LEFT JOIN sim_meta m ON m.symbol = b.symbol GROUP BY b.symbol"
             ).fetchall()
-        return {r[0]: {"first": r[1], "last": r[2], "count": r[3], "updated_at": r[4]} for r in rows}
+        return {r[0]: {"first": r[1], "last": r[2], "count": r[3], "updated_at": r[4], "no_hl": r[5] or 0}
+                for r in rows}
+
+    # ---- AI 판단 기록 ----
+    def ai_list(self) -> list[dict]:
+        import json as _json
+
+        with self._db() as c:
+            rows = c.execute("SELECT d, created_at, model, data FROM sim_ai ORDER BY d").fetchall()
+        return [{"date": d, "created_at": ca, "model": m, **_json.loads(data)} for d, ca, m, data in rows]
+
+    def ai_save(self, d: date, model: str, data: dict) -> None:
+        import json as _json
+
+        with self._db() as c:
+            c.execute("INSERT OR REPLACE INTO sim_ai(d, created_at, model, data) VALUES (?,?,?,?)",
+                      (d.isoformat(), time.strftime("%Y-%m-%dT%H:%M:%S"), model, _json.dumps(data, ensure_ascii=False)))
 
     # ---- 모의투자 계좌 ----
     def paper_list(self) -> list[dict]:
@@ -111,12 +134,13 @@ async def fetch_toss(client, symbol: str, after: date | None) -> list[Row]:
             break
         if after and min(b[0] for b in got) <= after:
             break
-    return [(b[0], b[1], b[4]) for b in D._dedup(bars) if b[1] and b[4] and (after is None or b[0] >= after)]
+    return [(b[0], b[1], b[2] or max(b[1], b[4]), b[3] or min(b[1], b[4]), b[4])
+            for b in D._dedup(bars) if b[1] and b[4] and (after is None or b[0] >= after)]
 
 
 async def fetch_fx(http) -> list[Row]:
     s = await D.fetch_fred(http, "DEXKOUS", years=20)
-    return [(d, v, v) for d, v in s.points]
+    return [(d, v, v, v, v) for d, v in s.points]
 
 
 def synthetic(symbol: str, start: date = date(2006, 1, 2), end: date | None = None) -> list[Row]:
@@ -144,7 +168,8 @@ def synthetic(symbol: str, start: date = date(2006, 1, 2), end: date | None = No
                 px = px * (1 + rng.gauss(0, vol)) * (1 + (1250 - px) / 1250 * 0.002)
             else:
                 px = max(1.0, px * math.exp(drift + regime + rng.gauss(0, vol)))
-            out.append((d, round(o, 4), round(px, 4)))
+            span = abs(rng.gauss(0, vol * 0.6)) * px
+            out.append((d, round(o, 4), round(max(o, px) + span, 4), round(max(0.5, min(o, px) - span), 4), round(px, 4)))
         d += timedelta(days=1)
     return out
 
@@ -170,7 +195,7 @@ class PriceUpdater:
     def is_stale(self) -> bool:
         info = self.store.summary()
         need = self.symbols + [FX]
-        if any(s not in info for s in need):
+        if any(s not in info or info[s].get("no_hl") for s in need):
             return True
         oldest = min(info[s]["updated_at"] or 0 for s in need)
         return time.time() - oldest > STALE_SEC
@@ -202,7 +227,7 @@ class PriceUpdater:
             info = self.store.summary()
             for s in syms:
                 st["current"] = s
-                last = info.get(s, {}).get("last")
+                last = info.get(s, {}).get("last") if not info.get(s, {}).get("no_hl") else None
                 try:
                     rows = await fetch_toss(client, s, date.fromisoformat(last) - timedelta(days=7) if last else None)
                     self.store.upsert(s, rows)
@@ -218,7 +243,7 @@ class PriceUpdater:
                     try:
                         now = float(await self._fx_now())
                         if rows and now > 0 and rows[-1][0] < date.today():
-                            rows.append((date.today(), now, now))
+                            rows.append((date.today(), now, now, now, now))
                     except Exception:  # noqa: BLE001
                         pass
                 self.store.upsert(FX, rows)

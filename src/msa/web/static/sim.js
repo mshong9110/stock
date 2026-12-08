@@ -1,9 +1,15 @@
 "use strict";
 // 투자 실험 탭: 과거 데이터 백테스트 + 오늘부터 모의투자. 가상 자금 계산만 하며 주문하지 않습니다.
 (function () {
-  const S = { meta: null, year: 2012, log: true, result: null, timer: null, busy: false };
-  const DYNAMIC = ["trend", "dual", "mom_top", "mom_lowvol"]; // 시장 상황에 따라 종목을 바꾸는 전략
-  const PALETTE = ["--accent", "--c-CRYPTO", "--c-REAL_ESTATE", "--c-OTHER", "--c-CASH", "--muted", "--down"];
+  const S = { meta: null, year: 2012, log: true, result: null, timer: null, busy: false,
+    group: "all", shown: null, all: false, ai: null, aiBusy: false };
+  // 기준(S&P 500 주황, KODEX 200 파랑)과 겹치지 않는 색만
+  const PALETTE = ["--c-CRYPTO", "--c-REAL_ESTATE", "--c-OTHER", "--accent", "--muted", "--up"];
+  const TABLE_N = 15; // '전체'에서 처음 보여 줄 줄 수
+  const TOP_N = 5; // 차트에 처음 보여 줄 상위 전략 수 (기준 2개는 항상)
+  // 시장 상황에 따라 종목을 바꾸는 전략 = 자산배분·기준이 아니고, 한 번 사고 끝나지 않는 것
+  const isDynamic = (s) => !["bench", "alloc"].includes(s.group) && s.schedule !== "once";
+  const groupName = (g) => (S.meta?.groups || {})[g] || g;
 
   const man = (v) => (v == null ? "-" : `${Math.round(v / 1e4).toLocaleString("ko-KR")}<span class="unit">만 원</span>`);
   const p1 = (v) => (v == null ? "-" : (Number(v) * 100).toFixed(1) + "%");
@@ -14,8 +20,9 @@
   function colorOf(key) {
     if (key === "bh_spy") return "var(--us)";
     if (key === "bh_kospi") return "var(--kr)";
-    const others = S.meta.strategies.filter((s) => s.group !== "bench").map((s) => s.key);
-    return `var(${PALETTE[others.indexOf(key) % PALETTE.length]})`;
+    const shown = S.shown ? [...S.shown].filter((k) => k !== "bh_spy" && k !== "bh_kospi") : [];
+    const i = shown.indexOf(key);
+    return i < 0 ? "var(--line)" : `var(${PALETTE[i % PALETTE.length]})`;
   }
 
   function err(e) {
@@ -30,8 +37,15 @@
     const years = [];
     for (let y = S.meta.max_start_year - 2; y >= S.meta.min_start_year; y--) years.push(y);
     $("#sim-year").innerHTML = years.map((y) => `<option value="${y}" ${y === S.year ? "selected" : ""}>${y}년부터</option>`).join("");
-    $("#sim-paper-pick").innerHTML = S.meta.strategies.map((s) =>
-      `<label title="${esc(s.desc)}"><input type="checkbox" name="s" value="${s.key}" checked>${esc(s.name)}</label>`).join("");
+    const by = {};
+    S.meta.strategies.forEach((s) => (by[s.group] = by[s.group] || []).push(s));
+    $("#sim-paper-pick").innerHTML = Object.keys(S.meta.groups).filter((g) => by[g]).map((g) => `<div class="sim-pick-row">
+      <label class="sim-all"><input type="checkbox" data-all="${g}">${esc(groupName(g))}</label>
+      <div class="sim-checks">${by[g].map((s) =>
+        `<label title="${esc(s.desc)}"><input type="checkbox" name="s" value="${s.key}" ${g === "bench" || g === "ai" ? "checked" : ""}>${esc(s.name)}</label>`).join("")}</div>
+    </div>`).join("");
+    $("#sim-paper-pick").querySelectorAll("[data-all]").forEach((b) => b.addEventListener("change", () =>
+      b.closest(".sim-pick-row").querySelectorAll("input[name=s]").forEach((x) => (x.checked = b.checked))));
   }
 
   async function open() {
@@ -39,6 +53,7 @@
       if (!S.meta) await boot();
       await checkData(true);
       await loadPaper();
+      await loadAi(true);
     } catch (e) { err(e); }
   }
 
@@ -96,17 +111,25 @@
 
   function render() {
     const r = S.result;
-    const rows = r.strategies.slice().sort((a, b) => (b.metrics.cagr ?? -9) - (a.metrics.cagr ?? -9));
+    const all = r.strategies.slice().sort((a, b) => (b.metrics.cagr ?? -9) - (a.metrics.cagr ?? -9));
+    if (!S.shown) S.shown = new Set(["bh_spy", "bh_kospi", ...all.filter((x) => x.group !== "bench").slice(0, TOP_N).map((x) => x.key)]);
+    const rows = all.filter((x) => S.group === "all" || x.group === S.group || x.group === "bench");
+    renderGroups(r);
     renderChart(r);
-    renderTable(rows);
+    const cut = S.group === "all" && !S.all && rows.length > TABLE_N;
+    renderTable(cut ? rows.slice(0, TABLE_N) : rows);
+    $("#sim-more").hidden = S.group !== "all" || rows.length <= TABLE_N;
+    $("#sim-more").textContent = cut ? `${rows.length}개 모두 보기` : `상위 ${TABLE_N}개만 보기`;
     renderYearly(rows);
     renderPicks(r);
     const late = r.late_listed.map((x) => `${x.name}(${x.since.slice(0, 4)}년 상장)`).join(", ");
     $("#sim-note").textContent =
-      `${r.start} ~ ${r.end} · 결정은 그날 종가까지의 정보로 하고 다음 거래일 시가에 체결합니다. ` +
+      `${r.start} ~ ${r.end} · 표의 줄을 누르면 차트에 넣거나 뺍니다. 결정은 그날 종가까지의 정보로 하고 다음 거래일 시가에 체결합니다. ` +
       `매매 비용은 편도로 국내 ${(r.costs.KR * 100).toFixed(3)}%, 미국 ${(r.costs.US * 100).toFixed(2)}%(수수료·환전·슬리피지)를 뺐습니다. ` +
       `미국 ETF는 그날 원/달러 환율로 원화 환산했습니다. 배당·세금·현금 이자는 빠져 있어, 배당이 많은 종목(SCHD 등)은 실제보다 낮게, ` +
       `매매가 잦은 전략은 세금만큼 실제보다 높게 나옵니다. ` +
+      `단타·스윙 전략은 일봉 종가로 판단하므로 하루 안에 사고파는 매매는 시험하지 못하며, 쉬는 동안의 현금 이자는 없습니다. ` +
+      `레버리지 ETF는 큰 손실 위험이 있습니다. AI 추천은 Claude 가 과거 결과를 이미 알고 있어 백테스트에서 뺐고 모의투자로만 평가합니다. ` +
       (late ? `늦게 상장된 ${late}는 상장 1년 뒤부터 후보가 됩니다. ` : "") +
       `과거 결과는 앞으로의 수익을 보장하지 않습니다.`;
   }
@@ -128,7 +151,7 @@
       yAxis: { type: S.log ? "log" : "value", scale: true, logBase: 2, ...MSChart.axisCommon(t),
         min: (e) => (S.log ? e.min * 0.9 : undefined), max: (e) => (S.log ? e.max * 1.05 : undefined),
         axisLabel: { ...MSChart.axisCommon(t).axisLabel, formatter: (v) => Math.round(v / 1e4).toLocaleString("ko-KR") + "만" } },
-      series: r.strategies.map((s) => {
+      series: r.strategies.filter((s) => S.shown.has(s.key)).map((s) => {
         const c = MSChart.resolve(colorOf(s.key)), bench = s.group === "bench";
         return { name: s.name, type: "line", data: s.series, showSymbol: false, smooth: 0.15,
           lineStyle: { width: bench ? 2 : 1.5, color: c, type: bench ? [6, 4] : "solid" }, itemStyle: { color: c },
@@ -139,12 +162,13 @@
 
   function renderTable(rows) {
     const best = rows.find((x) => x.group !== "bench");
-    $("#sim-table tbody").innerHTML = rows.map((s) => {
+    const tb = $("#sim-table tbody");
+    tb.innerHTML = rows.map((s) => {
       const m = s.metrics, vs = m.vs || {};
       const isSpy = s.key === "bh_spy", isKr = s.key === "bh_kospi";
-      return `<tr>
-        <td><span class="sim-sw" style="background:${colorOf(s.key)}"></span><b class="${s === best ? "best" : ""}">${esc(s.name)}</b>${s.group === "bench" ? `<span class="sim-tag">기준</span>` : ""}
-          <span class="desc">${esc(s.desc)}</span></td>
+      return `<tr data-key="${s.key}" class="${S.shown.has(s.key) ? "on" : ""}">
+        <td><span class="sim-sw" style="background:${colorOf(s.key)}"></span><b class="${s === best ? "best" : ""}">${esc(s.name)}</b><span class="sim-tag">${esc(groupName(s.group))}</span>
+          <span class="desc">${esc(s.desc)}${s.source ? ` <span class="src">· ${esc(s.source)}</span>` : ""}</span></td>
         <td class="num">${man(m.final)}</td>
         <td class="num">${sp(m.cagr)}</td>
         <td class="num">${isSpy ? "-" : pp(vs.spy?.excess_cagr)}</td>
@@ -153,9 +177,14 @@
         <td class="num">${m.sharpe == null ? "-" : m.sharpe.toFixed(2)}</td>
         <td class="num">${isSpy || vs.spy?.rolling3y_win_rate == null ? "-" : (vs.spy.rolling3y_win_rate * 100).toFixed(0) + "%"}</td>
         <td class="num">${sp(m.cagr_first_half)} · ${sp(m.cagr_second_half)}</td>
-        <td class="num">${s.trades}회 · ${man(s.costs)}</td>
+        <td class="num">${s.trades.toLocaleString("ko-KR")}회 · ${man(s.costs)} · ${p1(s.exposure)}</td>
       </tr>`;
     }).join("");
+    tb.querySelectorAll("tr").forEach((tr) => tr.addEventListener("click", () => {
+      const k = tr.dataset.key;
+      if (S.shown.has(k)) S.shown.delete(k); else S.shown.add(k);
+      render();
+    }));
   }
 
   function renderYearly(rows) {
@@ -165,10 +194,22 @@
       `<tr><td>${esc(s.name)}</td>${years.map((y) => `<td class="num">${sp(s.metrics.yearly[y])}</td>`).join("")}</tr>`).join("");
   }
 
+  function renderGroups(r) {
+    const counts = {};
+    r.strategies.forEach((s) => (counts[s.group] = (counts[s.group] || 0) + 1));
+    const gs = ["all", ...Object.keys(r.groups).filter((g) => counts[g] && g !== "bench")];
+    $("#sim-groups").innerHTML = gs.map((g) => `<button type="button" data-g="${g}" aria-pressed="${S.group === g}">${
+      g === "all" ? "전체" : esc(groupName(g))} <span class="unit">${g === "all" ? r.strategies.length : counts[g]}</span></button>`).join("") +
+      `<button type="button" id="sim-shown-reset" class="push">차트: 상위 ${TOP_N}개</button>`;
+    $("#sim-groups").querySelectorAll("[data-g]").forEach((b) => b.addEventListener("click", () => { S.group = b.dataset.g; render(); }));
+    $("#sim-shown-reset").addEventListener("click", () => { S.shown = null; render(); });
+  }
+
   function renderPicks(r) {
-    const list = r.strategies.filter((s) => DYNAMIC.includes(s.key));
+    const list = r.strategies.filter((s) => isDynamic(s) && (S.group === "all" || s.group === S.group))
+      .sort((a, b) => (b.metrics.cagr ?? -9) - (a.metrics.cagr ?? -9));
     $("#sim-picks").innerHTML = list.map((s) => `<div class="sim-pick">
-      <h3><span class="sim-sw" style="background:${colorOf(s.key)}"></span>${esc(s.name)}</h3>
+      <h3><span class="sim-sw" style="background:${colorOf(s.key)}"></span>${esc(s.name)}<span class="sim-tag">${esc(groupName(s.group))}</span></h3>
       <div class="muted">${s.target_date ? esc(s.target_date) + " 종가 기준" : ""} · ${s.pending ? "다음 거래일 시가에 바꿀 예정" : "지금 이 비중으로 보유"}</div>
       <ul>${s.target.length ? s.target.map((t) => `<li><span>${esc(t.name)} <span class="sym">${esc(t.symbol)}</span></span><span class="w">${p1(t.weight)}</span></li>`).join("")
         : `<li class="muted">전부 현금</li>`}</ul>
@@ -205,15 +246,54 @@
     }));
   }
 
+  // ---- AI 추천 ------------------------------------------------------------------
+  async function loadAi(auto) {
+    S.ai = await api("/api/sim/ai");
+    renderAi();
+    // AI 모의투자가 있고 이번 달 판단이 아직 없으면 자동으로 받습니다 (키가 있을 때만)
+    if (auto && S.ai.due && S.ai.has_key && !S.aiBusy) await aiDecide(false);
+  }
+  async function aiDecide(force) {
+    S.aiBusy = true;
+    renderAi();
+    try {
+      await api(`/api/sim/ai/decide${force ? "?force=true" : ""}`, { method: "POST" });
+      S.ai = await api("/api/sim/ai");
+      await loadPaper();
+      err(null);
+    } catch (e) { err(e); }
+    finally { S.aiBusy = false; renderAi(); }
+  }
+  function renderAi() {
+    const a = S.ai, box = $("#sim-ai"), btn = $("#sim-ai-run");
+    if (!a) return;
+    btn.disabled = S.aiBusy || !a.has_key;
+    btn.textContent = S.aiBusy ? "Claude 가 판단하는 중…" : "지금 판단 받기";
+    let head = "";
+    if (!a.has_key) head = `<div class="sim-empty">Claude API 키가 필요합니다. 연동 설정에서 Anthropic API 키를 넣으면 쓸 수 있습니다.</div>`;
+    else if (!a.decisions.length) head = `<div class="sim-empty">아직 판단이 없습니다. 아래 모의투자에서 'AI 추천 (Claude)'로 시작하면 이번 달 판단을 받아 옵니다. 한 번에 몇백 원 정도의 API 요금이 듭니다.</div>`;
+    box.innerHTML = head + a.decisions.slice(0, 6).map((d, i) => `<details class="sim-ai-d" ${i === 0 ? "open" : ""}>
+      <summary><b>${esc(d.date)}</b> 종가 기준 <span class="muted">· ${d.picks.map((x) => `${esc(x.name)} ${p1(x.weight)}`).join(" · ") || "전부 현금"}</span></summary>
+      <p>${esc(d.summary)}</p>
+      <ul>${d.picks.map((x) => `<li><b>${esc(x.name)}</b> <span class="sym">${esc(x.symbol)}</span> <span class="w">${p1(x.weight)}</span><div class="muted">${esc(x.reason)}</div></li>`).join("")}</ul>
+      <div class="muted sim-ai-m">${esc(d.model)} · ${esc(d.created_at)}</div>
+    </details>`).join("");
+  }
+  $("#sim-ai-run").addEventListener("click", () => {
+    if (confirm("Claude 에게 지금 시점의 판단을 새로 받을까요? API 요금이 듭니다.")) aiDecide(true);
+  });
+
   $("#sim-paper-form").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const keys = [...ev.target.querySelectorAll("input[name=s]:checked")].map((x) => x.value);
     try {
       await api("/api/sim/paper", { method: "POST", body: JSON.stringify({ strategies: keys }) });
       await loadPaper();
+      if (keys.includes("ai_claude")) await loadAi(true);
       err(null);
     } catch (e) { err(e); }
   });
+  $("#sim-more").addEventListener("click", () => { S.all = !S.all; render(); });
   $("#sim-year").addEventListener("change", (ev) => { S.year = Number(ev.target.value); runBacktest(); });
   $("#sim-log").addEventListener("click", (ev) => {
     S.log = !S.log;
