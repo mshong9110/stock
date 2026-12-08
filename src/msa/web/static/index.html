@@ -325,6 +325,24 @@
 
   <section class="card">
     <div class="card-head">
+      <h2>수식 전략 · 최적화 실험</h2>
+      <span class="muted">지표 13개를 변수로 한 방정식 10가지 × 목적함수 5가지 = 50개</span>
+      <button type="button" id="fx-fit" class="push">계수 다시 맞추기</button>
+    </div>
+    <p class="fx-intro">점수 = w₁·지표₁ + w₂·지표₂ + … + b 로 사고팔고, 계수 w 는 목적함수(연평균, 샤프 등)가 가장 커지도록 맞춥니다.
+      과거에 맞춘 계수는 과거에서 좋아 보일 수밖에 없어서 두 가지로 나눠 봅니다.
+      <b>사후 적합</b>은 지금까지 데이터 전체로 맞춘 계수를 과거에 적용한 값(미래를 아는 상태),
+      <b>워크포워드</b>는 매년 1월에 그 전 해까지의 데이터로만 계수를 다시 맞춰 그해에만 쓴 값(실제로 할 수 있었던 값)입니다.</p>
+    <div id="fx-status" class="sim-data"></div>
+    <div id="fx-summary" class="fx-summary"></div>
+    <div class="table-wrap"><table id="fx-grid" class="fx-grid"><thead></thead><tbody></tbody></table></div>
+    <div id="fx-detail" class="fx-detail"></div>
+    <div id="fx-chart" class="chart sim-chart" role="img" aria-label="선택한 수식 전략의 워크포워드와 사후 적합 평가금액"></div>
+    <p class="muted sim-note" id="fx-note"></p>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
       <h2>AI 추천 (Claude)</h2>
       <span class="muted">매달 말 Claude 가 그날까지의 지표만 보고 ETF 를 고릅니다. 모의투자 전용 · 투자 권유가 아닙니다</span>
       <button type="button" id="sim-ai-run" class="push">지금 판단 받기</button>
@@ -450,5 +468,6 @@
 <script src="/static/wealth.js"></script>
 <script src="/static/chat.js"></script>
 <script src="/static/sim.js"></script>
+<script src="/static/fx.js"></script>
 </body>
 </html>

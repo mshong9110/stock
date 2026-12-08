@@ -224,3 +224,88 @@ def test_ai_decide_needs_key(tmp_path):
         meta = c.get("/api/sim/meta").json()
         ai = [s for s in meta["strategies"] if s["key"] == "ai_claude"]
         assert ai and ai[0]["paper_only"]
+
+
+# ---- 수식 전략 (최적화 실험) ----
+def _fx_panel(end):
+    syms = ["SPY", "IEF", "QQQ", "069500", "114260", "BIL", "XLK", "XLF", "XLE"]
+    raw = {s: synthetic(s, date(2007, 1, 1), end) for s in syms}
+    return E.build_panel(raw, synthetic(FX, date(2007, 1, 1), end))
+
+
+def test_formula_has_fifty_and_features_are_causal():
+    from msa.sim import formula as FM
+
+    assert len(FM.ALL_KEYS) == 50 and len({FM.strategy_key(f.key, o) for f, o in FM.ALL_KEYS}) == 50
+    c = __import__("numpy").array([x[4] for x in synthetic("SPY", date(2010, 1, 1), date(2012, 12, 31))])
+    full, cut = FM.features_of(c), FM.features_of(c[:400])
+    for k in FM.FEATURES:
+        a, b = full[k][:400], cut[k]
+        assert ((a == b) | (__import__("numpy").isnan(a) & __import__("numpy").isnan(b))).all(), k
+
+
+def test_formula_walk_forward_uses_only_past_data():
+    """연도 Y 의 계수는 Y 이전 데이터만으로 정해져야 합니다: 미래가 잘린 데이터로 맞춰도 같은 계수."""
+    from msa.sim import formula as FM
+
+    full, cut = _fx_panel(date(2016, 6, 30)), _fx_panel(date(2014, 12, 31))
+    only = [("spy_all", "sharpe"), ("sector_rank", "cagr")]
+    a = FM.fit_all(full, [2015], n_random=12, n_local=6, only=only)
+    b = FM.fit_all(cut, [2015], n_random=12, n_local=6, only=only)
+    assert a == b
+    # 비중 행렬도 그날까지의 데이터로만: 잘린 데이터와 겹치는 날짜는 같은 값
+    lab_f, lab_c = FM.Lab(full), FM.Lab(cut)
+    for fam_key, obj in only:
+        f, _ = FM.by_key(FM.strategy_key(fam_key, obj))
+        prm = a[FM.strategy_key(fam_key, obj)]["2015"]
+        wf, wc = FM.Prepared(lab_f, f).weights(prm), FM.Prepared(lab_c, f).weights(prm)
+        n = len(cut.dates) - 1  # 잘린 데이터의 마지막 달은 '월말'인지 알 수 없어 제외
+        n = max(i for i in range(n) if cut.dates[i].month != cut.dates[-1].month)
+        assert (wf[:n] == wc[:n]).all()
+
+
+def test_formula_fast_evaluator_matches_engine():
+    import numpy as np
+
+    from msa.sim import formula as FM
+
+    p = _fx_panel(date(2016, 12, 31))
+    lab = FM.Lab(p)
+    f, o = FM.by_key("fx_spy_trend_cagr")
+    pr = FM.Prepared(lab, f)
+    prm = {"w": [1.0, 0.5, 0.2, 0.0], "b": 0.1, "h": 0.2}
+    W = pr.weights(prm)
+    i0 = lab.idx(date(2012, 1, 1))
+    W2 = W.copy(); W2[:i0] = 0
+    fast = np.prod(1 + pr.port(W2)[i0:-2])
+    res = E.run(p, FM.as_strategy("t", "t", "", pr.syms, W), i0, 1e7)
+    assert res.equity[-1] / 1e7 == pytest.approx(fast, rel=0.01)
+    assert "점수 =" in FM.equation(f, prm)
+
+
+def test_formula_api_in_mock_mode(tmp_path, monkeypatch):
+    from msa.sim import formula as FM
+
+    monkeypatch.setattr(FM, "N_RANDOM", 3)
+    monkeypatch.setattr(FM, "N_LOCAL", 1)
+    app = create_app(Settings(MSA_DATA_DIR=tmp_path, MSA_MOCK=True), background=False)
+    with TestClient(app) as c:
+        h = {"X-MSA": "1"}
+        assert c.get("/api/sim/formula").status_code == 409  # 시세 받기 전
+        c.post("/api/sim/data/update", headers=h)
+        for _ in range(100):
+            if c.get("/api/sim/data").json()["ready"] and not c.get("/api/sim/data").json()["update"]["running"]:
+                break
+            time.sleep(0.1)
+        assert c.get("/api/sim/formula").json()["ready"] is False
+        assert c.post("/api/sim/formula/fit").status_code == 403
+        c.post("/api/sim/formula/fit", headers=h)
+        for _ in range(600):
+            d = c.get("/api/sim/formula").json()
+            if d["ready"] and not d["status"]["running"]:
+                break
+            time.sleep(0.2)
+        assert d["ready"] and len(d["strategies"]) == 50 and not d["status"]["error"]
+        s = d["strategies"][0]
+        assert {"metrics", "hindsight", "equation", "history", "stability", "series_hindsight"} <= set(s)
+        assert s["history"][0]["year"] == FM.FIRST_TEST_YEAR

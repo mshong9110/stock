@@ -7,12 +7,14 @@
 
 from __future__ import annotations
 
+import time
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
 from msa.sim import ai as AI
 from msa.sim import engine as E
+from msa.sim import formula as FM
 from msa.sim.metrics import summarize
 from msa.sim.prices import PriceStore, PriceUpdater
 from msa.sim.strategies import BY_KEY, GROUPS, STRATEGIES
@@ -45,6 +47,8 @@ class SimService:
         self.updater = PriceUpdater(self.store, client_getter, fx_now, mock)
         self.mock = mock
         self._cache: dict[tuple, dict] = {}
+        self._fcache: dict[tuple, dict] = {}
+        self.opt_status: dict[str, Any] = {"running": False, "done": 0, "total": 0, "error": None, "finished_at": None}
 
     # ---- 데이터 -----------------------------------------------------------
     def data_status(self) -> dict:
@@ -113,6 +117,90 @@ class SimService:
             "dates": xs, "strategies": out, "late_listed": late,
             "missing": [a.symbol for a in ASSETS if a.symbol not in p.first],
             "costs": E.COSTS, "mock": self.mock, "groups": GROUPS,
+        }
+
+    # ---- 수식 전략 (최적화 실험) -------------------------------------------
+    def _opt_key(self, p: E.Panel) -> tuple[str, list[int]]:
+        last = p.dates[-1].year
+        years = list(range(FM.FIRST_TEST_YEAR, last + 1))
+        return f"v{FM.VERSION}:{last}:{'mock' if self.mock else 'real'}", years
+
+    def formula_fit(self, n_random: int | None = None, n_local: int | None = None) -> None:
+        """연도별 계수 맞추기 (오래 걸림, 스레드에서 실행). 계수는 해가 바뀔 때만 달라집니다."""
+        n_random = n_random or FM.N_RANDOM
+        n_local = n_local or FM.N_LOCAL
+        st = self.opt_status
+        st.update(running=True, done=0, total=len(FM.ALL_KEYS), error=None, finished_at=None)
+        try:
+            p = self._panel(date(2007, 1, 1))
+            k, years = self._opt_key(p)
+
+            def prog(d, t):
+                st.update(done=d, total=t)
+
+            params = FM.fit_all(p, years, prog, n_random, n_local)
+            self.store.opt_save(k, {"years": years, "params": params, "n_random": n_random, "n_local": n_local})
+            self._fcache.clear()
+        except Exception as e:  # noqa: BLE001
+            st["error"] = str(e) or type(e).__name__
+        finally:
+            st.update(running=False, finished_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
+
+    def formula(self) -> dict:
+        p = self._panel(date(2007, 1, 1))
+        k, years = self._opt_key(p)
+        saved = self.store.opt_get(k)
+        if not saved:
+            return {"ready": False, "status": self.opt_status, "total": len(FM.ALL_KEYS)}
+        ck = (k, self._stamp())
+        if ck not in self._fcache:
+            self._fcache = {ck: self._formula(p, saved)}
+        return {**self._fcache[ck], "status": self.opt_status}
+
+    def _formula(self, p: E.Panel, saved: dict) -> dict:
+        lab = FM.Lab(p)
+        i0 = lab.idx(date(FM.FIRST_TEST_YEAR, 1, 1))
+        spy = E.run(p, BY_KEY["bh_spy"], i0, CAPITAL)
+        kospi = E.run(p, BY_KEY["bh_kospi"], i0, CAPITAL)
+        benches = {"spy": spy.equity, "kospi": kospi.equity}
+        preps: dict[str, FM.Prepared] = {}
+        out = []
+        for f, o in FM.ALL_KEYS:
+            key = FM.strategy_key(f.key, o)
+            params = saved["params"].get(key)
+            if not params:
+                continue
+            pr = preps.setdefault(f.key, FM.Prepared(lab, f))
+            name = f"{f.name} · {FM.OBJECTIVES[o]}"
+            wf = E.run(p, FM.as_strategy(key, name, f.desc, pr.syms, FM.schedule_weights(pr, params)), i0, CAPITAL)
+            hs = E.run(p, FM.as_strategy(key, name, f.desc, pr.syms, FM.schedule_weights(pr, params, True)), i0, CAPITAL)
+            m = summarize(wf.dates, wf.equity, benches)
+            mh = summarize(hs.dates, hs.equity, benches)
+            last = params[max(params, key=int)]
+            _, ys = _thin(wf.dates, wf.equity)
+            _, yh = _thin(hs.dates, hs.equity)
+            out.append({
+                "key": key, "family": f.key, "family_name": f.name, "objective": o, "objective_name": FM.OBJECTIVES[o],
+                "name": name, "desc": f.desc, "kind": f.kind, "features": [FM.FEATURES[x] for x in f.feats],
+                "metrics": m, "hindsight": {k2: mh.get(k2) for k2 in ("cagr", "mdd", "sharpe", "final")},
+                "trades": len(wf.trades), "costs": round(wf.costs), "exposure": round(wf.exposure, 3),
+                "series": ys, "series_hindsight": yh, "stability": FM.stability(params),
+                "target": _named(wf.target),
+                "target_date": wf.target_date.isoformat() if wf.target_date else None, "pending": wf.pending,
+                "equation": FM.equation(f, last),
+                "history": [{"year": int(y), "equation": FM.equation(f, params[y])} for y in sorted(params, key=int)],
+            })
+        xs, _ = _thin(spy.dates, spy.equity)
+        bm = {"spy": summarize(spy.dates, spy.equity, {}), "kospi": summarize(kospi.dates, kospi.equity, {})}
+        return {
+            "ready": True, "start": spy.dates[0].isoformat(), "end": spy.dates[-1].isoformat(),
+            "train_start": FM.TRAIN_START.isoformat(), "fitted_at": saved.get("created_at"),
+            "dates": xs, "strategies": out, "objectives": FM.OBJECTIVES,
+            "families": [{"key": f.key, "name": f.name, "desc": f.desc} for f in FM.FAMILIES],
+            "features": FM.FEATURES,
+            "bench": {"spy": {"name": "S&P 500 보유", "series": _thin(spy.dates, spy.equity)[1], "metrics": bm["spy"]},
+                      "kospi": {"name": "KODEX 200 보유", "series": _thin(kospi.dates, kospi.equity)[1], "metrics": bm["kospi"]}},
+            "search": {"n_random": saved.get("n_random"), "n_local": saved.get("n_local")},
         }
 
     # ---- AI 추천 (모의투자 전용) --------------------------------------------

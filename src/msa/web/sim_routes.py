@@ -101,6 +101,21 @@ def register(app: FastAPI, rt, write_dep, client_factory=None) -> None:
             raise HTTPException(404, "not found")
         return {"ok": True}
 
+    @r.get("/formula")
+    async def formula():
+        try:
+            return await asyncio.to_thread(svc().formula)
+        except NotReady as e:
+            raise HTTPException(409, str(e))
+
+    @r.post("/formula/fit", dependencies=W)
+    async def formula_fit():
+        sv = svc()
+        if not sv.opt_status["running"]:
+            sv.opt_status["running"] = True  # 두 번 눌러도 한 번만
+            holder["fit"] = asyncio.create_task(asyncio.to_thread(sv.formula_fit))
+        return {"status": sv.opt_status}
+
     def _key() -> str:
         return rt.settings.anthropic_api_key.get_secret_value()
 

@@ -12,6 +12,7 @@ dependencies = [
     "uvicorn>=0.30",
     "anthropic>=2.17",
     "truststore>=0.10",
+    "numpy>=2.0",
     "tzdata>=2024.1; sys_platform == 'win32'",
 ]
 

@@ -45,6 +45,8 @@ class PriceStore:
                     capital REAL NOT NULL, version TEXT NOT NULL, created_at TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS sim_ai (
                     d TEXT PRIMARY KEY, created_at TEXT NOT NULL, model TEXT NOT NULL, data TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS sim_opt (
+                    k TEXT PRIMARY KEY, created_at TEXT NOT NULL, data TEXT NOT NULL);
                 """
             )
             cols = {r[1] for r in c.execute("PRAGMA table_info(sim_bars)")}
@@ -99,6 +101,21 @@ class PriceStore:
         with self._db() as c:
             c.execute("INSERT OR REPLACE INTO sim_ai(d, created_at, model, data) VALUES (?,?,?,?)",
                       (d.isoformat(), time.strftime("%Y-%m-%dT%H:%M:%S"), model, _json.dumps(data, ensure_ascii=False)))
+
+    # ---- 수식 전략 계수 (연도별 최적화 결과) ----
+    def opt_get(self, k: str) -> dict | None:
+        import json as _json
+
+        with self._db() as c:
+            row = c.execute("SELECT data, created_at FROM sim_opt WHERE k = ?", (k,)).fetchone()
+        return {**_json.loads(row[0]), "created_at": row[1]} if row else None
+
+    def opt_save(self, k: str, data: dict) -> None:
+        import json as _json
+
+        with self._db() as c:
+            c.execute("INSERT OR REPLACE INTO sim_opt(k, created_at, data) VALUES (?,?,?)",
+                      (k, time.strftime("%Y-%m-%dT%H:%M:%S"), _json.dumps(data)))
 
     # ---- 모의투자 계좌 ----
     def paper_list(self) -> list[dict]:
