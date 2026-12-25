@@ -43,14 +43,12 @@ class PriceStore:
                 CREATE TABLE IF NOT EXISTS sim_paper (
                     id INTEGER PRIMARY KEY AUTOINCREMENT, strategy TEXT NOT NULL, start TEXT NOT NULL,
                     capital REAL NOT NULL, version TEXT NOT NULL, created_at TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS sim_ai (
-                    d TEXT PRIMARY KEY, created_at TEXT NOT NULL, model TEXT NOT NULL, data TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS sim_opt (
                     k TEXT PRIMARY KEY, created_at TEXT NOT NULL, data TEXT NOT NULL);
                 """
             )
             cols = {r[1] for r in c.execute("PRAGMA table_info(sim_bars)")}
-            for col in ("h", "l"):  # 이전 버전 캐시: 고가·저가 칸 추가 (다음 갱신 때 전체를 다시 받음)
+            for col in ("h", "l", "v"):  # 이전 버전 캐시: 고가·저가 칸 추가 (다음 갱신 때 전체를 다시 받음)
                 if col not in cols:
                     c.execute(f"ALTER TABLE sim_bars ADD COLUMN {col} REAL")
 
@@ -60,8 +58,9 @@ class PriceStore:
     def upsert(self, symbol: str, rows: list[Row]) -> None:
         with self._db() as c:
             c.executemany(
-                "INSERT OR REPLACE INTO sim_bars(symbol, d, o, h, l, c) VALUES (?,?,?,?,?,?)",
-                [(symbol, d.isoformat(), float(o), float(h), float(lo), float(cl)) for d, o, h, lo, cl in rows],
+                "INSERT OR REPLACE INTO sim_bars(symbol, d, o, h, l, c, v) VALUES (?,?,?,?,?,?,?)",
+                [(symbol, r[0].isoformat(), float(r[1]), float(r[2]), float(r[3]), float(r[4]),
+                  float(r[5]) if len(r) > 5 and r[5] is not None else None) for r in rows],
             )
             c.execute("INSERT OR REPLACE INTO sim_meta(symbol, updated_at) VALUES (?,?)", (symbol, time.time()))
 
@@ -78,6 +77,15 @@ class PriceStore:
                                  lo if lo is not None else min(o, cl), cl))
         return out
 
+    def load_volume(self, symbols: list[str]) -> dict[str, dict[date, float]]:
+        """거래량 (개별 종목 실험용). 없으면 빈 값."""
+        out: dict[str, dict[date, float]] = {s: {} for s in symbols}
+        q = "SELECT symbol, d, v FROM sim_bars WHERE v IS NOT NULL AND symbol IN (%s)" % ",".join("?" * len(symbols))
+        with self._db() as c:
+            for sym, d, v in c.execute(q, symbols):
+                out[sym][date.fromisoformat(d)] = v
+        return out
+
     def summary(self) -> dict[str, dict]:
         with self._db() as c:
             rows = c.execute(
@@ -88,20 +96,6 @@ class PriceStore:
                 for r in rows}
 
     # ---- AI 판단 기록 ----
-    def ai_list(self) -> list[dict]:
-        import json as _json
-
-        with self._db() as c:
-            rows = c.execute("SELECT d, created_at, model, data FROM sim_ai ORDER BY d").fetchall()
-        return [{"date": d, "created_at": ca, "model": m, **_json.loads(data)} for d, ca, m, data in rows]
-
-    def ai_save(self, d: date, model: str, data: dict) -> None:
-        import json as _json
-
-        with self._db() as c:
-            c.execute("INSERT OR REPLACE INTO sim_ai(d, created_at, model, data) VALUES (?,?,?,?)",
-                      (d.isoformat(), time.strftime("%Y-%m-%dT%H:%M:%S"), model, _json.dumps(data, ensure_ascii=False)))
-
     # ---- 수식 전략 계수 (연도별 최적화 결과) ----
     def opt_get(self, k: str) -> dict | None:
         import json as _json
@@ -153,6 +147,34 @@ async def fetch_toss(client, symbol: str, after: date | None) -> list[Row]:
             break
     return [(b[0], b[1], b[2] or max(b[1], b[4]), b[3] or min(b[1], b[4]), b[4])
             for b in D._dedup(bars) if b[1] and b[4] and (after is None or b[0] >= after)]
+
+
+async def fetch_toss_v(client, symbol: str, after: date | None) -> list[tuple]:
+    """개별 종목용: (date, open, high, low, close, volume)."""
+    out: dict[date, tuple] = {}
+    before = None
+    for _ in range(MAX_PAGES):
+        params: dict[str, Any] = {"interval": "1d", "count": 200, "symbol": symbol}
+        if before:
+            params["before"] = before
+        res = await client.request("GET", "/api/v1/candles", params=params)
+        rows = (res.get("candles") or res.get("items") or []) if isinstance(res, dict) else (res or [])
+        before = res.get("nextBefore") if isinstance(res, dict) else None
+        got = []
+        for r in rows:
+            d = D._parse_day(r.get("timestamp") or r.get("date") or "")
+            try:
+                o, h, lo, c = (float(r.get(k) or 0) for k in ("openPrice", "highPrice", "lowPrice", "closePrice"))
+                v = float(r.get("volume") or 0)
+            except (TypeError, ValueError):
+                continue
+            if d and o > 0 and c > 0:
+                got.append((d, o, h or max(o, c), lo or min(o, c), c, v))
+        for b in got:
+            out[b[0]] = b
+        if not got or not before or (after and min(b[0] for b in got) <= after):
+            break
+    return [out[d] for d in sorted(out) if after is None or d >= after]
 
 
 async def fetch_fx(http) -> list[Row]:

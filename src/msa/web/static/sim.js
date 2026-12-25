@@ -2,7 +2,7 @@
 // 투자 실험 탭: 과거 데이터 백테스트 + 오늘부터 모의투자. 가상 자금 계산만 하며 주문하지 않습니다.
 (function () {
   const S = { meta: null, year: 2012, log: true, result: null, timer: null, busy: false,
-    group: "all", shown: null, all: false, ai: null, aiBusy: false };
+    group: "all", shown: null, all: false };
   // 기준(S&P 500 주황, KODEX 200 파랑)과 겹치지 않는 색만
   const PALETTE = ["--c-CRYPTO", "--c-REAL_ESTATE", "--c-OTHER", "--accent", "--muted", "--up"];
   const TABLE_N = 15; // '전체'에서 처음 보여 줄 줄 수
@@ -42,7 +42,7 @@
     $("#sim-paper-pick").innerHTML = Object.keys(S.meta.groups).filter((g) => by[g]).map((g) => `<div class="sim-pick-row">
       <label class="sim-all"><input type="checkbox" data-all="${g}">${esc(groupName(g))}</label>
       <div class="sim-checks">${by[g].map((s) =>
-        `<label title="${esc(s.desc)}"><input type="checkbox" name="s" value="${s.key}" ${g === "bench" || g === "ai" ? "checked" : ""}>${esc(s.name)}</label>`).join("")}</div>
+        `<label title="${esc(s.desc)}"><input type="checkbox" name="s" value="${s.key}" ${g === "bench" ? "checked" : ""}>${esc(s.name)}</label>`).join("")}</div>
     </div>`).join("");
     $("#sim-paper-pick").querySelectorAll("[data-all]").forEach((b) => b.addEventListener("change", () =>
       b.closest(".sim-pick-row").querySelectorAll("input[name=s]").forEach((x) => (x.checked = b.checked))));
@@ -53,7 +53,6 @@
       if (!S.meta) await boot();
       await checkData(true);
       await loadPaper();
-      await loadAi(true);
     } catch (e) { err(e); }
   }
 
@@ -129,7 +128,7 @@
       `미국 ETF는 그날 원/달러 환율로 원화 환산했습니다. 배당·세금·현금 이자는 빠져 있어, 배당이 많은 종목(SCHD 등)은 실제보다 낮게, ` +
       `매매가 잦은 전략은 세금만큼 실제보다 높게 나옵니다. ` +
       `단타·스윙 전략은 일봉 종가로 판단하므로 하루 안에 사고파는 매매는 시험하지 못하며, 쉬는 동안의 현금 이자는 없습니다. ` +
-      `레버리지 ETF는 큰 손실 위험이 있습니다. AI 추천은 Claude 가 과거 결과를 이미 알고 있어 백테스트에서 뺐고 모의투자로만 평가합니다. ` +
+      `레버리지 ETF는 큰 손실 위험이 있습니다. ` +
       (late ? `늦게 상장된 ${late}는 상장 1년 뒤부터 후보가 됩니다. ` : "") +
       `과거 결과는 앞으로의 수익을 보장하지 않습니다.`;
   }
@@ -246,50 +245,12 @@
     }));
   }
 
-  // ---- AI 추천 ------------------------------------------------------------------
-  async function loadAi(auto) {
-    S.ai = await api("/api/sim/ai");
-    renderAi();
-    // AI 모의투자가 있고 이번 달 판단이 아직 없으면 자동으로 받습니다 (키가 있을 때만)
-    if (auto && S.ai.due && S.ai.has_key && !S.aiBusy) await aiDecide(false);
-  }
-  async function aiDecide(force) {
-    S.aiBusy = true;
-    renderAi();
-    try {
-      await api(`/api/sim/ai/decide${force ? "?force=true" : ""}`, { method: "POST" });
-      S.ai = await api("/api/sim/ai");
-      await loadPaper();
-      err(null);
-    } catch (e) { err(e); }
-    finally { S.aiBusy = false; renderAi(); }
-  }
-  function renderAi() {
-    const a = S.ai, box = $("#sim-ai"), btn = $("#sim-ai-run");
-    if (!a) return;
-    btn.disabled = S.aiBusy || !a.has_key;
-    btn.textContent = S.aiBusy ? "Claude 가 판단하는 중…" : "지금 판단 받기";
-    let head = "";
-    if (!a.has_key) head = `<div class="sim-empty">Claude API 키가 필요합니다. 연동 설정에서 Anthropic API 키를 넣으면 쓸 수 있습니다.</div>`;
-    else if (!a.decisions.length) head = `<div class="sim-empty">아직 판단이 없습니다. 아래 모의투자에서 'AI 추천 (Claude)'로 시작하면 이번 달 판단을 받아 옵니다. 한 번에 몇백 원 정도의 API 요금이 듭니다.</div>`;
-    box.innerHTML = head + a.decisions.slice(0, 6).map((d, i) => `<details class="sim-ai-d" ${i === 0 ? "open" : ""}>
-      <summary><b>${esc(d.date)}</b> 종가 기준 <span class="muted">· ${d.picks.map((x) => `${esc(x.name)} ${p1(x.weight)}`).join(" · ") || "전부 현금"}</span></summary>
-      <p>${esc(d.summary)}</p>
-      <ul>${d.picks.map((x) => `<li><b>${esc(x.name)}</b> <span class="sym">${esc(x.symbol)}</span> <span class="w">${p1(x.weight)}</span><div class="muted">${esc(x.reason)}</div></li>`).join("")}</ul>
-      <div class="muted sim-ai-m">${esc(d.model)} · ${esc(d.created_at)}</div>
-    </details>`).join("");
-  }
-  $("#sim-ai-run").addEventListener("click", () => {
-    if (confirm("Claude 에게 지금 시점의 판단을 새로 받을까요? API 요금이 듭니다.")) aiDecide(true);
-  });
-
   $("#sim-paper-form").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const keys = [...ev.target.querySelectorAll("input[name=s]:checked")].map((x) => x.value);
     try {
       await api("/api/sim/paper", { method: "POST", body: JSON.stringify({ strategies: keys }) });
       await loadPaper();
-      if (keys.includes("ai_claude")) await loadAi(true);
       err(null);
     } catch (e) { err(e); }
   });

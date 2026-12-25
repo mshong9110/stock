@@ -80,8 +80,21 @@ def parse_deals(xml_text: str) -> tuple[list[dict], int]:
             "floor": _txt(it, "floor", "층"),
             "build_year": _txt(it, "buildYear", "건축년도"),
             "cancelled": _txt(it, "cdealType", "해제여부").upper() in ("O", "Y"),
+            "road": _road(_txt(it, "roadNm"), _txt(it, "roadNmBonbun"), _txt(it, "roadNmBubun")),
+            "jibun": _txt(it, "jibun", "지번"),
+            "apt_seq": _txt(it, "aptSeq"),
         })
     return deals, total
+
+
+def _road(name: str, bon: str, bu: str) -> str:
+    """도로명 주소: '테헤란로', '00152', '00000' → '테헤란로 152'."""
+    if not name or not bon.strip("0"):
+        return ""
+    if not bon.isdigit():
+        return f"{name} {bon}"
+    b = str(int(bon)) + (f"-{int(bu)}" if bu.isdigit() and bu.strip("0") else "")
+    return f"{name} {b}"
 
 
 def _explain(msg: str) -> str:

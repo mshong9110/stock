@@ -33,9 +33,9 @@ class Settings(BaseSettings):
     ecos_api_key: SecretStr = Field(default=SecretStr(""), alias="ECOS_API_KEY")
     briefing_watchlist: str = Field(default="", alias="MSA_WATCHLIST")
 
-    # Claude 채팅 탭 (선택). 사용량은 Anthropic Console 에서 별도 청구, claude.ai 구독과 무관
-    anthropic_api_key: SecretStr = Field(default=SecretStr(""), alias="ANTHROPIC_API_KEY")
-    anthropic_model: str = Field(default="claude-opus-5-5", alias="MSA_CLAUDE_MODEL")
+    # 개별 종목 실험: DART 전자공시 무료 인증키(한국 재무제표·공시), SEC EDGAR 요청에 넣을 연락처 이메일(미국 재무제표)
+    dart_api_key: SecretStr = Field(default=SecretStr(""), alias="DART_API_KEY")
+    sec_contact: str = Field(default="", alias="MSA_SEC_CONTACT")
 
     web_host: str = Field(default="127.0.0.1", alias="MSA_WEB_HOST")
     web_port: int = Field(default=8765, alias="MSA_WEB_PORT")

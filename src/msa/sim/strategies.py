@@ -484,4 +484,4 @@ STRATEGIES: list[Strategy] = [
 ]
 BY_KEY = {s.key: s for s in STRATEGIES}
 GROUPS = {"bench": "기준", "alloc": "자산배분", "tactical": "전술·추세", "pick": "종목 추천", "swing": "단타·스윙",
-          "lever": "레버리지", "ai": "AI"}
+          "lever": "레버리지"}

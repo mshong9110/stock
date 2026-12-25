@@ -5,7 +5,7 @@
 const W = { meta: null, days: 365, history: null, year: new Date().getFullYear(), regions: [], complexes: [] };
 const TABS = [
   ["trend", "자산 추이"], ["alloc", "배분·리밸런싱"], ["debt", "순자산·부채"],
-  ["cash", "현금흐름"], ["tax", "세금"], ["re", "부동산 시세"],
+  ["cash", "현금흐름"], ["tax", "세금"], ["re", "부동산 시세"], ["home", "내 집 찾기"],
 ];
 const won = (v) => (v == null ? "-" : krw(v) + "원");
 const eok = (v) => {
@@ -113,12 +113,12 @@ async function wealthBoot() {
   $("#cf-form [name=tax_kind]").innerHTML = opt(W.meta.tax_kinds);
   $("#al-inputs").innerHTML = W.meta.alloc_groups.map((g) =>
     `<label>${esc(g.label)} %<input name="t_${g.key}" inputmode="decimal" data-g="${g.key}"></label>`).join("");
-  bindTrend(); bindAlloc(); bindDebt(); bindCash(); bindTax(); bindRe();
+  bindTrend(); bindAlloc(); bindDebt(); bindCash(); bindTax(); bindRe(); bindNearby(); bindHome();
   const h = location.hash.slice(1);
   if (TABS.some(([k]) => k === h)) showView(h);
 }
 
-const LOADERS = { trend: loadTrend, alloc: loadAlloc, debt: loadDebt, cash: loadCash, tax: loadTax, re: loadRe };
+const LOADERS = { trend: loadTrend, alloc: loadAlloc, debt: loadDebt, cash: loadCash, tax: loadTax, re: loadRe, home: loadHome };
 document.addEventListener("msa:view", (ev) => {
   const f = LOADERS[ev.detail];
   if (f) f().then(() => showError(null)).catch(msg);
@@ -439,24 +439,6 @@ function renderTax(t) {
 
 // ---- 부동산 시세 ----------------------------------------------------------------
 function bindRe() {
-  $("#re-key").addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const v = ev.target.molit_service_key.value.trim();
-    if (!v) return;
-    try { await api("/api/settings", { method: "PUT", body: JSON.stringify({ molit_service_key: v }) }); ev.target.reset(); await loadRe(); $("#re-test").click(); }
-    catch (e) { msg(e); }
-  });
-  $("#re-key-clear").addEventListener("click", async () => {
-    if (!window.confirm("서비스키를 지울까요?")) return;
-    try { await api("/api/settings", { method: "PUT", body: JSON.stringify({ molit_service_key: "" }) }); await loadRe(); } catch (e) { msg(e); }
-  });
-  $("#re-test").addEventListener("click", async (ev) => {
-    const ul = $("#re-steps"); ev.target.disabled = true; ul.innerHTML = `<li class="muted">테스트 중…</li>`;
-    try {
-      const r = await api("/api/wealth/realestate/test", { method: "POST" });
-      ul.innerHTML = r.steps.map((s) => `<li class="${s.ok ? "ok" : "bad"}"><b>${esc(s.step)}</b> · ${esc(s.detail)}</li>`).join("");
-    } catch (e) { ul.innerHTML = `<li class="bad">${esc(e.message)}</li>`; } finally { ev.target.disabled = false; }
-  });
   $("#re-update-all").addEventListener("click", () => reUpdate(null, $("#re-update-all")));
   $("#re-find").addEventListener("submit", async (ev) => {
     ev.preventDefault();
@@ -486,7 +468,15 @@ function bindRe() {
   $("#re-link").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     try {
-      const l = await api("/api/wealth/realestate/links", { method: "POST", body: JSON.stringify(linkBody()) });
+      const body = linkBody();
+      if ($("#re-link").manual_id.value === "new") {
+        // 부동산 자산이 없으면 여기서 바로 만들고, 금액은 갱신할 때 실거래가로 채웁니다
+        if (!body.apt_name || !body.area) return msg(new Error("단지 이름과 전용면적을 먼저 넣어 주세요."));
+        const a = await api("/api/manual-assets", { method: "POST", body: JSON.stringify({
+          asset_class: "REAL_ESTATE", name: `${body.apt_name} ${Number(body.area)}㎡`, value: 0, note: "부동산 시세 탭에서 실거래가로 갱신" }) });
+        body.manual_id = a.id;
+      }
+      const l = await api("/api/wealth/realestate/links", { method: "POST", body: JSON.stringify(body) });
       $("#re-preview-out").innerHTML = "";
       await reUpdate([l.id]);
     } catch (e) { msg(e); }
@@ -522,18 +512,17 @@ async function reUpdate(ids, btn) {
   } catch (e) { msg(e); } finally { if (btn) { btn.disabled = false; btn.textContent = "지금 모두 갱신"; } }
 }
 async function loadRe() {
+  loadNearby();
   const [info, manual] = await Promise.all([api("/api/wealth/realestate/links"), api("/api/manual-assets")]);
   if (!W.regions.length) {
     W.regions = await api("/api/wealth/realestate/regions");
     $("#re-regions").innerHTML = W.regions.map((r) => `<option value="${esc(r.name)}">${r.code}</option>`).join("");
   }
-  const ks = $("#re-key-state");
-  ks.textContent = info.mock ? "모의 모드: 키 없이 예시 거래로 동작" : info.key_set ? "● 키 저장됨" : "키 없음";
-  ks.className = "conn" + (info.key_set || info.mock ? " on" : "");
-  $("#re-last").textContent = info.last_run ? `마지막 갱신 ${new Date(info.last_run).toLocaleString("ko-KR")} · ${info.every_days}일마다 자동` : `${info.every_days}일마다 자동 갱신`;
+  $("#re-last").textContent = (info.last_run ? `마지막 갱신 ${new Date(info.last_run).toLocaleString("ko-KR")} · ${info.every_days}일마다 자동` : `${info.every_days}일마다 자동 갱신`)
+    + (info.mock ? " · 모의 모드: 예시 거래" : info.key_set ? "" : " · 공공데이터포털 키가 없습니다 (연동 설정에서 저장)");
   const res = manual.filter((a) => a.asset_class === "REAL_ESTATE");
   const sel = $("#re-link").manual_id, keep = sel.value;
-  sel.innerHTML = res.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join("") || `<option value="">부동산 자산 없음</option>`;
+  sel.innerHTML = res.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join("") + `<option value="new">새 부동산 자산으로 추가</option>`;
   if (keep) sel.value = keep;
   $("#re-links tbody").innerHTML = info.links.map((l) => `<tr data-id="${l.id}">
     <td>${esc(l.asset_name || "(삭제된 자산)")}</td><td>${esc(l.apt_name)}<span class="sym">${esc(l.umd_nm || "")} ${esc(l.region)}</span></td>
@@ -554,6 +543,256 @@ async function loadRe() {
     if (!window.confirm(`'${l.apt_name}' 연동을 해제할까요? 자산과 평가금액은 그대로 남습니다.`)) return;
     try { await api("/api/wealth/realestate/links/" + id, { method: "DELETE" }); await loadRe(); } catch (e) { msg(e); }
   }));
+}
+
+// ---- 동네 시세 · 살 만한 아파트 -------------------------------------------------
+const NB = { timer: null };
+const nbKv = (rows) => rows.map(([k, v, cls]) => `<div><span class="muted">${k}</span><b class="${cls || ""}">${v}</b></div>`).join("");
+const pyeong = (a) => (Number(a) / 3.3058).toFixed(0);
+const mapLink = (c) => `https://map.naver.com/p/search/${encodeURIComponent(`${c.region} ${c.umd_nm} ${c.apt_name}`)}`;
+function bindNearby() {
+  $("#nb-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const f = ev.target;
+    try {
+      const s = await api("/api/wealth/home/nearby", { method: "POST", body: JSON.stringify({
+        query: f.query.value.trim(), radius_km: Number(f.radius_km.value), months: Number(f.months.value) }) });
+      renderNearby(s);
+    } catch (e) { msg(e); }
+  });
+}
+async function loadNearby() {
+  try { renderNearby(await api("/api/wealth/home/nearby")); } catch (e) { msg(e); }
+}
+function renderNearby(s) {
+  const st = $("#nb-status"), btn = $("#nb-form button[type=submit]");
+  clearTimeout(NB.timer);
+  btn.disabled = s.running;
+  if (s.running) {
+    st.hidden = false; st.className = "muted nb-status"; st.textContent = (s.progress || "찾는 중") + "…";
+    NB.timer = setTimeout(loadNearby, 1500);
+  } else if (s.error) {
+    st.hidden = false; st.className = "error nb-status"; st.textContent = s.error;
+  } else st.hidden = true;
+  const r = s.last;
+  if (!r) { $("#nb-out").hidden = true; return; }
+  const f = $("#nb-form");
+  if (!f.query.value) { f.query.value = r.query; f.radius_km.value = String(r.radius); f.months.value = String(r.months); }
+  $("#nb-out").hidden = false;
+  const m = r.market;
+  $("#nb-kv").innerHTML = nbKv([
+    ["기준", `${esc(r.query)} 반경 ${r.radius}km`],
+    [`반경 안 거래 (${r.months}개월)`, `${(m.deals || 0).toLocaleString()}건 · ${r.complexes}개 단지`],
+    ["㎡당 중앙값 (최근 3개월)", m.ppm2_now ? `${krw(Math.round(m.ppm2_now / 1e4))}만원 · 84㎡ 환산 ${eok(m.ppm2_now * 84)}원` : "-"],
+    ["처음 3개월 대비", m.change == null ? "-" : `${m.change >= 0 ? "+" : ""}${(m.change * 100).toFixed(1)}%`, m.change > 0 ? "up" : m.change < 0 ? "down" : ""],
+    ["쓸 수 있는 현금", won(r.cash)],
+  ]);
+  const el = $("#nb-chart"), rows = m.months || [];
+  if (rows.length < 2) { MSChart.unmount(el); el.innerHTML = `<div class="empty">거래가 적어 그래프를 그리지 않습니다</div>`; }
+  else MSChart.mount(el, (t) => ({
+    ...MSChart.base(t),
+    grid: { left: 8, right: 8, top: 36, bottom: 8, containLabel: true },
+    legend: { top: 0, left: 0, icon: "roundRect", itemWidth: 14, itemHeight: 4, itemGap: 20, textStyle: { color: t.ink, fontSize: 12, fontFamily: MSChart.font } },
+    tooltip: { ...MSChart.base(t).tooltip, trigger: "axis",
+      formatter: (ps) => `<b>${ps[0].axisValue}</b>` + ps.map((p) => `<div style="margin-top:4px"><i class="sw" style="background:${p.color}"></i>${esc(p.seriesName)} <b>${p.seriesIndex === 0 ? eok(p.value) + "원" : p.value + "건"}</b></div>`).join("") },
+    xAxis: { type: "category", data: rows.map((x) => x.month.slice(2).replace("-", ".")), ...MSChart.axisCommon(t), splitLine: { show: false } },
+    yAxis: [{ type: "value", scale: true, ...MSChart.axisCommon(t), axisLabel: { ...MSChart.axisCommon(t).axisLabel, formatter: eok } },
+      { type: "value", ...MSChart.axisCommon(t), splitLine: { show: false }, axisLabel: { ...MSChart.axisCommon(t).axisLabel, formatter: (v) => v + "건" } }],
+    series: [
+      { name: "84㎡ 환산 중앙값", type: "line", data: rows.map((x) => x.p84), showSymbol: false, smooth: 0.25,
+        lineStyle: { width: 2, color: MSChart.resolve("var(--accent)") }, itemStyle: { color: MSChart.resolve("var(--accent)") } },
+      { name: "거래 건수", type: "bar", yAxisIndex: 1, data: rows.map((x) => x.count), barMaxWidth: 14,
+        itemStyle: { color: MSChart.alpha(MSChart.resolve("var(--muted)"), 0.35) } },
+    ],
+  }));
+  $("#nb-ok-note").textContent = r.ok_count ? `${r.ok_count}곳 중 점수 순 ${Math.min(r.ok.length, r.ok_count)}곳` : "";
+  $("#nb-ok tbody").innerHTML = r.ok.map((c) => {
+    const p = c.pick, rel = c.peer_ppm2 && c.ppm2 ? c.ppm2 / c.peer_ppm2 - 1 : null;
+    return `<tr><td class="num"><span class="score">${Math.round(c.score)}</span></td>
+      <td>${esc(c.apt_name)}<span class="sub">${esc(c.region.split(" ").slice(1).join(" "))} ${esc(c.umd_nm)}</span></td>
+      <td class="num">${c.dist.toFixed(1)}km${c.precise ? "" : '<span class="sub">동 기준</span>'}</td>
+      <td class="num">${Number(p.area)}㎡<span class="sub">${pyeong(p.area)}평 · ${p.count}건</span></td>
+      <td class="num">${eok(p.price)}원<span class="sub">${esc(p.last_date)}</span></td>
+      <td class="num">${c.ppm2 ? krw(Math.round(c.ppm2 / 1e4)) + "만" : "-"}<span class="sub">${rel == null ? "" : (rel >= 0 ? "+" : "") + (rel * 100).toFixed(0) + "%"}</span></td>
+      <td class="num">${c.build_year || "-"}</td><td class="num">${c.count}</td>
+      <td>${p.product ? `${esc(p.product)} ${eok(p.loan)}<span class="sub">월 ${eok(p.monthly)}원 · 필요 현금 ${eok(p.need_cash)}원</span>` : "대출 없이"}</td>
+      <td class="why">${c.why.map(esc).join(" · ")}<br><a href="${mapLink(c)}" target="_blank" rel="noopener">지도에서 보기</a></td></tr>`;
+  }).join("") || `<tr><td colspan="10" class="muted center">반경 안에서 지금 조건으로 살 수 있는 단지가 없습니다. 반경을 넓히거나 '내 집 찾기'에서 조건을 바꿔 보세요.</td></tr>`;
+  $("#nb-stretch tbody").innerHTML = r.stretch.map((c) => {
+    const p = c.pick;
+    return `<tr><td>${esc(c.apt_name)}<span class="sub">${esc(c.region.split(" ").slice(1).join(" "))} ${esc(c.umd_nm)}</span></td>
+      <td class="num">${c.dist.toFixed(1)}km</td><td class="num">${Number(p.area)}㎡<span class="sub">${pyeong(p.area)}평</span></td>
+      <td class="num">${eok(p.price)}원</td><td class="num down">${eok(p.short)}원</td>
+      <td>${p.product ? `${esc(p.product)} 대출 ${eok(p.loan)}원` : "-"}</td>
+      <td><a href="${mapLink(c)}" target="_blank" rel="noopener">지도</a></td></tr>`;
+  }).join("") || `<tr><td colspan="7" class="muted center">없음</td></tr>`;
+  $("#nb-note").textContent = `점수(100점) = ${Object.entries(r.weights).map(([k, v]) => `${k} ${Math.round(v * 100)}`).join(" · ")}. ` +
+    `가격은 단지·면적별 최근 실거래 5건 중앙값이고, 살 수 있는지는 '내 집 찾기'의 현금·소득·대출 조건으로 계산했습니다(취득세·중개보수 포함). ` +
+    `주변 대비는 비슷한 연식(±7년) 단지의 ㎡당 중앙값과 비교합니다. 거리는 직선거리이며 '동 기준'은 법정동 중심으로 잰 대략값입니다. ` +
+    `본 시군구: ${r.regions.map((x) => x.name.split(" ").slice(1).join(" ")).join(", ")} · ${r.searched_at} 기준. 호가·층·향·학군은 반영하지 않았습니다.`;
+}
+
+// ---- 내 집 찾기 ---------------------------------------------------------------
+const H = { s: null, sel: null, search: {}, };
+// "9.5억", "3억 5000만", "950,000,000" 모두 원 단위로
+function money(v) {
+  const t = String(v ?? "").replace(/[,\s원]/g, "");
+  if (!t) return null;
+  const m = t.match(/^(?:([\d.]+)억)?(?:([\d.]+)만)?$/);
+  if (m && (m[1] || m[2])) return Math.round((Number(m[1] || 0) * 1e8) + (Number(m[2] || 0) * 1e4));
+  const n = Number(t);
+  return Number.isFinite(n) ? n : null;
+}
+async function ensureRegions() {
+  if (!W.regions.length) {
+    W.regions = await api("/api/wealth/realestate/regions");
+    $("#re-regions").innerHTML = W.regions.map((r) => `<option value="${esc(r.name)}">${r.code}</option>`).join("");
+  }
+}
+function regionCode(name) {
+  const t = String(name || "").trim();
+  if (/^\d{5}$/.test(t)) return t;
+  const hit = W.regions.find((r) => r.name === t) || W.regions.find((r) => r.name.endsWith(" " + t) || r.name.includes(t));
+  return hit ? hit.code : null;
+}
+async function loadHome() {
+  await ensureRegions();
+  H.s = await api("/api/wealth/home");
+  renderHomeForm(); renderHomeRegions();
+  if (H.s.regions.length) {
+    if (!H.sel || !H.s.regions.find((r) => r.lawd_cd === H.sel)) H.sel = H.s.regions[0].lawd_cd;
+    await homeSearch(H.sel);
+  } else {
+    $("#hm-tabs").innerHTML = ""; $("#hm-table tbody").innerHTML = `<tr><td colspan="8" class="muted center">관심 지역을 먼저 추가하세요</td></tr>`;
+  }
+  await loadListings();
+}
+function renderHomeForm() {
+  const s = H.s, p = s.profile, f = $("#hm-form");
+  f.cash.value = p.cash == null ? "" : p.cash; f.extra_cash.value = p.extra_cash || "";
+  f.income.value = p.income || ""; f.months.value = p.months || 6;
+  f.min_area.value = p.min_area || ""; f.max_area.value = p.max_area || "";
+  for (const k of ["homeless", "first_home", "newlywed", "repay_existing"]) f[k].checked = !!p[k];
+  $("#hm-products").innerHTML = Object.entries(s.products).map(([k, x]) => `<label class="check"><input type="checkbox" name="prod" value="${k}" ${p.products.includes(k) ? "checked" : ""}>${esc(x.name)}
+    <input type="text" name="rate_${k}" inputmode="decimal" value="${p.rates?.[k] ?? x.rate}" aria-label="${esc(x.name)} 금리">% · ${x.years}년</label>`).join("") +
+    `<div class="desc">${Object.values(s.products).map((x) => `${esc(x.name)}: ${esc(x.desc)}`).join("<br>")}</div>`;
+  $("#hm-note").textContent = s.rules_note + (s.mock ? " · 모의 모드: 예시 거래" : s.key_set ? "" : " · 실거래가는 연동 설정에서 공공데이터포털 키를 저장해야 나옵니다");
+  const fd = s.funds;
+  $("#hm-funds").innerHTML = `쓸 수 있는 현금 <b>${won(s.cash)}</b> = ${p.cash == null ? `금융자산 ${won(fd.financial_krw)} (${fd.by_class.map((b) => `${esc(b.label)} ${eok(b.value_krw)}`).join(" · ")})` : `직접 입력 ${won(p.cash)}`}${p.extra_cash ? ` + 더할 돈 ${won(p.extra_cash)}` : ""}
+    <br>기존 대출 ${won(fd.debts_krw)} · 연간 상환 ${won(fd.existing_annual_krw)} ${p.repay_existing ? "(다 갚는다고 보고 DSR·DTI 에서 뺌)" : "(DSR·DTI 계산에 반영)"}`;
+}
+function renderHomeRegions() {
+  const box = $("#hm-regions");
+  box.innerHTML = H.s.regions.map((r) => {
+    const m = r.max, b = m.best;
+    const rows = Object.entries(m.by_product).map(([k, v]) => `<dt>${esc(H.s.products[k].name)}</dt><dd>${v ? `${eok(v.price)} · 대출 ${eok(v.loan)} · 월 ${eok(v.monthly)}` : '<span class="muted">자격 없음·불가</span>'}</dd>`).join("");
+    return `<div class="hm-region"><h3>${esc(r.name)} ${r.regulated ? '<span class="hm-tag">규제지역</span>' : ""}${r.capital ? '<span class="hm-tag">수도권</span>' : ""}
+        <button type="button" class="link push" data-act="reg" data-cd="${r.lawd_cd}">${r.regulated ? "규제 아님으로" : "규제지역으로"}</button>
+        <button type="button" class="link danger" data-act="del" data-cd="${r.lawd_cd}">빼기</button></h3>
+      <div class="muted">살 수 있는 최대 가격</div><div class="big">${b ? eok(b.price) + "원" : "-"}</div>
+      ${b ? `<div class="muted">${esc(b.name)} · 한도를 정한 조건: ${esc(b.binding || "-")}</div>` : ""}
+      <dl>${rows}</dl></div>`;
+  }).join("") || `<div class="muted">아직 관심 지역이 없습니다.</div>`;
+  box.querySelectorAll("button").forEach((btn) => btn.addEventListener("click", async () => {
+    const cd = btn.dataset.cd;
+    let regions = H.s.profile.regions.map((x) => ({ ...x }));
+    if (btn.dataset.act === "del") regions = regions.filter((x) => x.lawd_cd !== cd);
+    else regions = regions.map((x) => x.lawd_cd === cd ? { ...x, regulated: !H.s.regions.find((r) => r.lawd_cd === cd).regulated } : x);
+    await saveHome({ regions }); await loadHome();
+  }));
+}
+async function saveHome(body) {
+  return api("/api/wealth/home/profile", { method: "PUT", body: JSON.stringify(body) });
+}
+async function homeSearch(cd) {
+  H.sel = cd;
+  $("#hm-tabs").innerHTML = H.s.regions.map((r) => `<button type="button" data-cd="${r.lawd_cd}" aria-pressed="${r.lawd_cd === cd}">${esc(r.name)}</button>`).join("");
+  $("#hm-tabs").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => homeSearch(b.dataset.cd).catch(msg)));
+  $("#hm-search-info").textContent = "불러오는 중…";
+  $("#hm-table tbody").innerHTML = "";
+  try {
+    H.search[cd] = await api(`/api/wealth/home/search?lawd_cd=${cd}`);
+  } catch (e) {
+    $("#hm-search-info").textContent = "";
+    $("#hm-table tbody").innerHTML = `<tr><td colspan="8" class="down">${esc(e.message)}</td></tr>`;
+    return;
+  }
+  $("#hm-filter").hidden = false;
+  renderHomeTable();
+}
+function renderHomeTable() {
+  const r = H.search[H.sel];
+  if (!r) return;
+  $("#hm-search-info").textContent = `${r.name} · 최근 ${r.months}개월 거래 ${r.deals.toLocaleString("ko-KR")}건 · 단지·면적 ${r.total}개 중 ${r.ok_count}개 가능`;
+  const q = $("#hm-filter").value.trim();
+  const rows = r.rows.filter((x) => !q || x.apt_name.includes(q) || x.umd_nm.includes(q)).slice(0, 300);
+  $("#hm-table tbody").innerHTML = rows.map((x) => `<tr>
+    <td>${esc(x.apt_name)}<span class="sym">${esc(x.umd_nm)}${x.build_year ? ` · ${esc(x.build_year)}년` : ""}</span></td>
+    <td class="num">${x.area}㎡ (${x.pyeong}평)</td>
+    <td class="num">${won(x.median)}<div class="muted">${x.count}건</div></td>
+    <td>${esc(x.last_date)} · ${eok(x.last_price)}</td>
+    <td class="num">${x.loan ? eok(x.loan) : "-"}<div class="muted">${esc(x.product || "대출 불가")}</div></td>
+    <td class="num">${x.need_cash != null ? eok(x.need_cash) : "-"}<div class="muted">세금·비용 ${eok(x.costs)}</div></td>
+    <td class="num">${x.monthly ? eok(x.monthly) : "-"}</td>
+    <td>${x.ok ? '<span class="ok">가능</span>' : `<span class="muted">${x.short != null ? eok(x.short) + " 부족" : "대출 불가"}</span>`}</td></tr>`).join("")
+    || `<tr><td colspan="8" class="muted center">조건에 맞는 거래가 없습니다</td></tr>`;
+}
+async function loadListings() {
+  const d = await api("/api/wealth/home/listings");
+  $("#hm-listings").innerHTML = d.listings.map((x) => {
+    const c = x.compare, b = x.plan.best;
+    const prem = c.premium == null ? "비교할 실거래 없음" :
+      `<span class="${c.premium > 0 ? "up" : "down"}">${c.premium > 0 ? "+" : ""}${(c.premium * 100).toFixed(1)}%</span> (최근 ${Math.min(c.count, 5)}건 중앙값 ${won(c.median)}${c.high ? ` · 1년 최고 ${eok(c.high)}` : ""})`;
+    return `<div class="hm-listing"><h3>${esc(x.apt_name)} <span class="muted">${esc(x.region)} ${esc(x.umd_nm || "")} · ${x.area}㎡${x.floor ? ` · ${esc(x.floor)}층` : ""}</span>
+        ${x.url ? `<a class="push" href="${esc(x.url)}" target="_blank" rel="noopener">매물 보기</a>` : '<span class="push"></span>'}
+        <button type="button" class="link danger" data-id="${x.id}">삭제</button></h3>
+      <dl><dt>호가</dt><dd><b>${won(x.ask_price)}</b></dd>
+        <dt>실거래 대비</dt><dd>${prem}</dd>
+        <dt>내 자금으로</dt><dd>${b ? (b.ok ? `<span class="ok">가능</span> · ${esc(b.name)} ${eok(b.amount)} 대출, 현금 ${eok(b.need_cash)} 필요, 월 ${eok(b.monthly)}` : `${eok(b.short)} 부족 (${esc(b.name)} 기준, 현금 ${eok(b.need_cash)} 필요)`) : "대출 불가"}</dd>
+        <dt>세금·비용</dt><dd>${won(x.plan.costs.total)} (취득세 ${eok(x.plan.costs.tax)} · 중개 ${eok(x.plan.costs.brokerage)} · 기타 ${eok(x.plan.costs.other)})</dd></dl>
+      ${x.error ? `<div class="down">${esc(x.error)}</div>` : ""}
+      ${c.deals.length ? `<ul>${c.deals.slice(0, 5).map((dd) => `<li>${esc(dd.date)} · ${eok(dd.price)} · ${dd.area}㎡ · ${esc(dd.floor || "")}층</li>`).join("")}</ul>` : ""}
+    </div>`;
+  }).join("") || `<div class="muted">아직 넣은 매물이 없습니다.</div>`;
+  $("#hm-listings").querySelectorAll("button[data-id]").forEach((b) => b.addEventListener("click", async () => {
+    if (!confirm("이 매물을 지울까요?")) return;
+    try { await api("/api/wealth/home/listings/" + b.dataset.id, { method: "DELETE" }); await loadListings(); } catch (e) { msg(e); }
+  }));
+}
+function bindHome() {
+  $("#hm-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const f = ev.target, cash = money(f.cash.value);
+    const products = [...f.querySelectorAll("input[name=prod]:checked")].map((x) => x.value);
+    const rates = {};
+    for (const k of Object.keys(H.s.products)) { const v = Number(clean(f["rate_" + k].value)); if (v > 0) rates[k] = v; }
+    const body = { income: money(f.income.value) || 0, extra_cash: money(f.extra_cash.value) || 0,
+      homeless: f.homeless.checked, first_home: f.first_home.checked, newlywed: f.newlywed.checked,
+      repay_existing: f.repay_existing.checked,
+      months: Number(clean(f.months.value) || 6), min_area: Number(clean(f.min_area.value) || 0),
+      max_area: Number(clean(f.max_area.value) || 0), products, rates };
+    if (cash == null) body.use_assets = true; else body.cash = cash;
+    try { await saveHome(body); await loadHome(); showError(null); } catch (e) { msg(e); }
+  });
+  $("#hm-region").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    await ensureRegions();
+    const cd = regionCode(ev.target.region.value);
+    if (!cd) return msg(new Error("시군구를 목록에서 골라 주세요"));
+    const regions = H.s.profile.regions.filter((x) => x.lawd_cd !== cd).concat([{ lawd_cd: cd }]);
+    try { await saveHome({ regions }); H.sel = cd; ev.target.reset(); await loadHome(); } catch (e) { msg(e); }
+  });
+  $("#hm-filter").addEventListener("input", renderHomeTable);
+  $("#hm-listing").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    await ensureRegions();
+    const f = ev.target, cd = regionCode(f.region.value), ask = money(f.ask_price.value);
+    if (!cd) return msg(new Error("시군구를 목록에서 골라 주세요"));
+    if (!ask) return msg(new Error("호가를 숫자로 넣어 주세요 (예: 9.5억)"));
+    const body = { lawd_cd: cd, apt_name: f.apt_name.value.trim(), umd_nm: f.umd_nm.value.trim() || null,
+      area: clean(f.area.value), ask_price: ask, floor: f.floor.value.trim() || null, url: f.url.value.trim() || null };
+    try { await api("/api/wealth/home/listings", { method: "POST", body: JSON.stringify(body) }); f.reset(); await loadListings(); } catch (e) { msg(e); }
+  });
 }
 
 wealthBoot().catch(showError);

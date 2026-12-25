@@ -12,7 +12,6 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
-from msa.sim import ai as AI
 from msa.sim import engine as E
 from msa.sim import formula as FM
 from msa.sim.metrics import summarize
@@ -203,39 +202,13 @@ class SimService:
             "search": {"n_random": saved.get("n_random"), "n_local": saved.get("n_local")},
         }
 
-    # ---- AI 추천 (모의투자 전용) --------------------------------------------
     def _strategy(self, key: str) -> E.Strategy | None:
-        if key == AI.AI_KEY:
-            return AI.strategy(self.store.ai_list())
         return BY_KEY.get(key)
-
-    def ai_status(self) -> dict:
-        ds = self.store.ai_list()
-        has_acct = any(a["strategy"] == AI.AI_KEY for a in self.store.paper_list())
-        try:
-            p = self._panel(date.today() - timedelta(days=WARMUP_DAYS))
-            due = AI.is_due(p, ds)
-        except NotReady:
-            due = False
-        return {"decisions": ds[::-1][:24], "due": due and has_acct, "has_account": has_acct}
-
-    async def ai_decide(self, client, model: str, force: bool = False) -> dict:
-        """다음 판단을 받아 저장합니다. 처음이면 마지막 거래일, 이후엔 지난 달 말 종가 기준."""
-        ds = self.store.ai_list()
-        p = self._panel(date.today() - timedelta(days=WARMUP_DAYS))
-        if not force and ds and not AI.is_due(p, ds):
-            return {"skipped": True, "decision": ds[-1]}
-        me = AI.last_month_end(p)
-        d = p.dates[-1] if not ds or force or me is None else me
-        out = await AI.decide(client, model, AI.snapshot(p, p.dates.index(d)))
-        self.store.ai_save(d, out.pop("model"), out)
-        self._cache.clear()
-        return {"skipped": False, "decision": self.store.ai_list()[-1]}
 
     # ---- 모의투자 ---------------------------------------------------------
     def paper_create(self, keys: list[str], today: date | None = None) -> list[int]:
         today = today or date.today()
-        bad = [k for k in keys if k not in BY_KEY and k != AI.AI_KEY]
+        bad = [k for k in keys if k not in BY_KEY]
         if bad or not keys:
             raise ValueError("알 수 없는 전략: " + ", ".join(bad) if bad else "전략을 하나 이상 고르세요.")
         # 같은 날 같은 전략은 한 번만

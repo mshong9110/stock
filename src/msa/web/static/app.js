@@ -314,6 +314,9 @@ function renderSettings(s) {
   conn("#conn-ecos", s.ecos_api_key.set, s.ecos_api_key.source === "env" ? " (.env)" : "");
   f("ecos", "ecos_api_key").value = "";
   f("ecos", "ecos_api_key").placeholder = s.ecos_api_key.set ? `저장됨 ${s.ecos_api_key.value} (바꿀 때만 입력)` : "인증키";
+  conn("#conn-molit", s.molit_service_key.set, s.molit_service_key.source === "env" ? " (.env)" : "");
+  f("molit", "molit_service_key").value = "";
+  f("molit", "molit_service_key").placeholder = s.molit_service_key.set ? `저장됨 ${s.molit_service_key.value} (바꿀 때만 입력)` : "일반 인증키 (Decoding)";
   $("#mk-watch [name=briefing_watchlist]").value = s.briefing_watchlist.value || "";
   $("#storage-path").textContent = "키 저장 위치: " + s.storage_path + " (이 PC 에만 저장되며 외부로 보내지 않습니다)";
 }
@@ -344,11 +347,12 @@ document.querySelectorAll("[data-form]").forEach((form) =>
 document.querySelectorAll("[data-clear]").forEach((b) =>
   b.addEventListener("click", async () => {
     const which = b.dataset.clear;
-    if (!window.confirm({ toss: "토스증권", upbit: "업비트", ecos: "한국은행 ECOS" }[which] + " 키를 지울까요?")) return;
+    if (!window.confirm({ toss: "토스증권", upbit: "업비트", ecos: "한국은행 ECOS", molit: "공공데이터포털" }[which] + " 키를 지울까요?")) return;
     const body = {
       toss: { toss_client_id: "", toss_client_secret: "", toss_account_seq: "" },
       upbit: { upbit_access_key: "", upbit_secret_key: "" },
       ecos: { ecos_api_key: "" },
+      molit: { molit_service_key: "" },
     }[which];
     try { await saveSettings(body, "키를 지웠습니다."); } catch (e) { showSettingsError(e); }
   })

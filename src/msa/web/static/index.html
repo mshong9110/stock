@@ -7,7 +7,6 @@
 <script>try { document.documentElement.dataset.theme = localStorage.getItem("msa-theme") || "dark"; } catch (_) {}</script>
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/wealth.css">
-<link rel="stylesheet" href="/static/chat.css">
 <link rel="stylesheet" href="/static/theme.css">
 <link rel="stylesheet" href="/static/sim.css">
 </head>
@@ -343,15 +342,6 @@
 
   <section class="card">
     <div class="card-head">
-      <h2>AI 추천 (Claude)</h2>
-      <span class="muted">매달 말 Claude 가 그날까지의 지표만 보고 ETF 를 고릅니다. 모의투자 전용 · 투자 권유가 아닙니다</span>
-      <button type="button" id="sim-ai-run" class="push">지금 판단 받기</button>
-    </div>
-    <div id="sim-ai" class="sim-ai"></div>
-  </section>
-
-  <section class="card">
-    <div class="card-head">
       <h2>전략이 지금 고른 종목</h2>
       <span class="muted">규칙이 계산한 결과이며 투자 권유가 아닙니다</span>
     </div>
@@ -458,6 +448,26 @@
     </form>
   </section>
 
+  <section class="card">
+    <div class="card-head">
+      <h2>공공데이터포털 (부동산 실거래가)</h2><span class="conn" id="conn-molit"></span>
+    </div>
+    <ol class="guide">
+      <li><a href="https://www.data.go.kr/data/15126468/openapi.do" target="_blank" rel="noopener">국토교통부_아파트 매매 실거래가 상세 자료</a> 페이지에서 로그인 후 <b>활용신청</b>을 누릅니다 (자동 승인).</li>
+      <li>마이페이지 → 개발계정에서 <b>일반 인증키 (Decoding)</b> 를 복사해 붙여넣고 저장합니다. 승인 직후에는 1~2시간 뒤부터 동작할 수 있어요.</li>
+      <li>저장하면 부동산 시세·내 집 찾기 탭에 실제 실거래가가 나옵니다. 이 키는 IP 와 상관없이 동작합니다.</li>
+    </ol>
+    <form class="mform" data-form="molit" autocomplete="off">
+      <label class="grow">서비스키<input name="molit_service_key" type="password" placeholder="새로 입력할 때만"></label>
+      <div class="mbtns">
+        <button type="submit" class="primary">저장</button>
+        <button type="button" data-test="molit">연결 테스트</button>
+        <button type="button" class="link danger" data-clear="molit">키 지우기</button>
+      </div>
+    </form>
+    <ul class="steps" id="steps-molit"></ul>
+  </section>
+
   <p class="muted foot" id="storage-path"></p>
 </main>
 </div>
@@ -466,7 +476,6 @@
 <script src="/static/charts.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/wealth.js"></script>
-<script src="/static/chat.js"></script>
 <script src="/static/sim.js"></script>
 <script src="/static/fx.js"></script>
 </body>

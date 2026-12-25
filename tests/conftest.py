@@ -21,7 +21,7 @@ def _isolate_env(monkeypatch):
 
     monkeypatch.setitem(Settings.model_config, "env_file", None)
     for k in list(os.environ):
-        if k.startswith(("TOSS_", "UPBIT_", "MSA_", "ANTHROPIC_", "ECOS_", "MOLIT_")):
+        if k.startswith(("TOSS_", "UPBIT_", "MSA_", "ECOS_", "MOLIT_")):
             monkeypatch.delenv(k)
 
 

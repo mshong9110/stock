@@ -8,9 +8,6 @@ from datetime import date
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
 
-import anthropic
-
-from msa.sim import ai as AI
 from msa.sim import engine as E
 from msa.sim.service import CAPITAL, MIN_START_YEAR, NotReady, SimService
 from msa.sim.strategies import GROUPS, STRATEGIES
@@ -21,15 +18,8 @@ class PaperIn(BaseModel):
     strategies: list[str] = Field(min_length=1, max_length=60)
 
 
-def _ai_error(e: Exception) -> str:
-    from msa.assistant.chat import _error_text
-
-    return _error_text(e)
-
-
-def register(app: FastAPI, rt, write_dep, client_factory=None) -> None:
+def register(app: FastAPI, rt, write_dep) -> None:
     holder: dict = {"key": None, "svc": None}
-    factory = client_factory or (lambda key: anthropic.AsyncAnthropic(api_key=key, max_retries=2))
 
     def svc() -> SimService:
         s = rt.settings
@@ -59,9 +49,7 @@ def register(app: FastAPI, rt, write_dep, client_factory=None) -> None:
             "costs": E.COSTS,
             "groups": GROUPS,
             "strategies": [{"key": s.key, "name": s.name, "desc": s.desc, "group": s.group, "schedule": s.schedule,
-                            "source": s.source, "paper_only": False} for s in STRATEGIES]
-            + [{"key": ai.key, "name": ai.name, "desc": ai.desc, "group": ai.group, "schedule": "monthly",
-                "source": "Anthropic Claude", "paper_only": True} for ai in [AI.strategy([])]],
+                            "source": s.source, "paper_only": False} for s in STRATEGIES],
             "assets": [{"symbol": a.symbol, "name": a.name, "market": a.market, "kind": a.kind} for a in ASSETS],
         }
 
@@ -115,27 +103,5 @@ def register(app: FastAPI, rt, write_dep, client_factory=None) -> None:
             sv.opt_status["running"] = True  # 두 번 눌러도 한 번만
             holder["fit"] = asyncio.create_task(asyncio.to_thread(sv.formula_fit))
         return {"status": sv.opt_status}
-
-    def _key() -> str:
-        return rt.settings.anthropic_api_key.get_secret_value()
-
-    @r.get("/ai")
-    async def ai_status():
-        st = await asyncio.to_thread(svc().ai_status)
-        return {**st, "has_key": bool(_key()), "model": rt.settings.anthropic_model or "claude-opus-5-5"}
-
-    @r.post("/ai/decide", dependencies=W)
-    async def ai_decide(force: bool = False):
-        key = _key()
-        if not key:
-            raise HTTPException(409, "Claude API 키가 필요합니다. 연동 설정에서 Anthropic API 키를 넣어 주세요.")
-        try:
-            return await svc().ai_decide(factory(key), rt.settings.anthropic_model or "claude-opus-5-5", force)
-        except NotReady as e:
-            raise HTTPException(409, str(e))
-        except anthropic.APIError as e:
-            raise HTTPException(502, _ai_error(e))
-        except (RuntimeError, ValueError) as e:
-            raise HTTPException(502, str(e))
 
     app.include_router(r)

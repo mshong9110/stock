@@ -216,7 +216,7 @@ class Strategy:
     key: str
     name: str
     desc: str
-    group: str  # bench | alloc | tactical | swing | lever | ai
+    group: str  # bench | alloc | tactical | swing | lever
     schedule: str  # once | daily | monthly | quarterly
     decide: Decide
     no_sell: bool = False  # 분할 매수: 목표보다 많아도 팔지 않음

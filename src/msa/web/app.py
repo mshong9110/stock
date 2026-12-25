@@ -19,7 +19,6 @@ from msa.config import Settings
 from msa.market.signals import SignalRules, evaluate
 from msa.portfolio.service import PortfolioView
 from msa.settings_store import SettingsUpdate
-from msa.web.chat_routes import register as register_chat
 from msa.web.runtime import Runtime, test_toss, test_upbit
 from msa.web.sim_routes import register as register_sim
 from msa.web.wealth_routes import register as register_wealth
@@ -39,8 +38,7 @@ def require_write_header(x_msa: str | None = Header(default=None)) -> None:
 W = [Depends(require_write_header)]
 
 
-def create_app(settings: Settings, sources=None, usd_krw=None, background: bool = True,
-               claude_client_factory=None) -> FastAPI:
+def create_app(settings: Settings, sources=None, usd_krw=None, background: bool = True) -> FastAPI:
     rt = Runtime(settings, sources, usd_krw)
     wealth = None
 
@@ -134,6 +132,8 @@ def create_app(settings: Settings, sources=None, usd_krw=None, background: bool 
             return {"steps": await test_toss(rt.settings)}
         if name == "upbit":
             return {"steps": await test_upbit(rt.settings)}
+        if name == "molit":
+            return {"steps": await app.state.wealth.re_test()}
         raise HTTPException(404, "unknown connection")
 
     @app.get("/api/public-ip")
@@ -173,7 +173,7 @@ def create_app(settings: Settings, sources=None, usd_krw=None, background: bool 
         return {"ok": True}
 
     wealth = register_wealth(app, rt, require_write_header)  # 순자산·추이·리밸런싱·현금흐름·세금·부동산
-    register_chat(app, rt, wealth, require_write_header, claude_client_factory)  # Claude 채팅 (조회 전용)
+    app.state.wealth = wealth
     register_sim(app, rt, require_write_header)  # 투자 실험실 (가상 자금, 주문 없음)
 
     @app.get("/")

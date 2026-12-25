@@ -74,14 +74,6 @@
 .sim-all { display: flex; gap: 8px; align-items: center; height: 32px; color: var(--ink); font-size: 13px; }
 .sim-checks label { height: 28px; font-size: 12px; }
 
-.sim-ai-d { padding: 12px 0; border-top: 1px solid var(--line-soft); }
-.sim-ai-d summary { cursor: pointer; font-size: 13px; }
-.sim-ai-d p { margin: 12px 0 8px; font-size: 13px; line-height: 1.6; }
-.sim-ai-d ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 13px; }
-.sim-ai-d .sym { color: var(--faint); font-size: 12px; }
-.sim-ai-d .w { font-variant-numeric: tabular-nums; }
-.sim-ai-d li .muted { margin-top: 2px; font-size: 12px; line-height: 1.5; }
-.sim-ai-m { margin-top: 8px; font-size: 11px; }
 @media (max-width: 720px) { .sim-pick-row { grid-template-columns: 1fr; } }
 .sim-more { display: block; width: 100%; height: 32px; margin-top: 8px; font-size: 12px; }
 

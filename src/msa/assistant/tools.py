@@ -1,6 +1,6 @@
 """AI 비서용 조회 도구 레이어.
 
-- 웹 채팅(Claude API tool use)과 앞으로 만들 MCP 서버가 같은 정의를 씁니다.
+- 앞으로 만들 MCP 서버가 이 정의를 씁니다.
   각 도구는 이름, 설명, JSON 스키마, 처리 함수로 이루어져 있고 런타임(ToolContext)만 받습니다.
 - 모두 조회 전용입니다. 주문·설정 변경·삭제를 하는 도구는 없습니다.
   (설계안의 propose_order/confirm_order 2단계 주문은 5단계에서 별도로 추가합니다.)
@@ -36,7 +36,7 @@ class Tool:
     handler: Callable[[ToolContext, dict], Awaitable[Any]]
 
     def spec(self) -> dict:
-        """Claude API / MCP 공통 형태의 정의."""
+        """MCP 도구 형태의 정의."""
         return {"name": self.name, "description": self.description, "input_schema": self.input_schema}
 
 
@@ -240,7 +240,7 @@ async def run_tool(ctx: ToolContext, name: str, args: Any) -> tuple[str, bool]:
         return json.dumps({"error": bad}, ensure_ascii=False), True
     try:
         data = _strip(_dump(await tool.handler(ctx, args)))
-    except Exception as e:  # noqa: BLE001 - 도구 실패는 Claude 에게 알리고 대화는 계속
+    except Exception as e:  # noqa: BLE001 - 도구 실패는 오류 문자열로 돌려줌
         return json.dumps({"error": str(e)[:400]}, ensure_ascii=False), True
     text = json.dumps(data, ensure_ascii=False, default=str)
     if len(text) > MAX_RESULT_CHARS:

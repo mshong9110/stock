@@ -1,6 +1,6 @@
 /* =============================================================================
    MS 자산 비서 디자인 시스템 (theme.css)
-   - style.css / wealth.css / chat.css 위에 덮어쓰는 마지막 레이어입니다.
+   - style.css / wealth.css 위에 덮어쓰는 마지막 레이어입니다.
    - 방향 (unslop 스킬 기준, .claude/skills/unslop):
        제품   한 사람의 주식·코인·부동산·현금을 한 장부로 모아 매일 점검하는 도구
        성격   차분함, 정확함, 장부 같음
@@ -121,16 +121,14 @@ h1, h2, h3 { text-wrap: balance; }
 }
 .tabs button:hover { background: var(--hover); color: var(--ink); border: 0; }
 .tabs button.on { color: var(--ink); background: var(--card-2); box-shadow: inset 2px 0 0 var(--accent); }
-.tabs .tab-claude span { display: none; }
 /* 메뉴 묶음 제목: 위 24, 아래 8 */
 .tabs [data-view="dash"] { margin-top: 24px; }
-.tabs [data-view="trend"], .tabs [data-view="chat"] { margin-top: 32px; }
-.tabs [data-view="dash"]::after, .tabs [data-view="trend"]::after, .tabs [data-view="chat"]::after {
+.tabs [data-view="trend"] { margin-top: 32px; }
+.tabs [data-view="dash"]::after, .tabs [data-view="trend"]::after {
   position: absolute; left: 10px; top: -24px; line-height: 16px; font-size: 12px; font-weight: 500; color: var(--faint);
 }
 .tabs [data-view="dash"]::after { content: "투자"; }
 .tabs [data-view="trend"]::after { content: "자산 관리"; }
-.tabs [data-view="chat"]::after { content: "AI"; }
 .tabs [data-view="settings"] { margin-top: auto; }
 
 .side-foot { margin-top: 12px; padding: 12px 4px 0; border-top: 1px solid var(--line-soft); display: grid; gap: 8px; }
@@ -356,17 +354,6 @@ td .sym, td .src { color: var(--faint); font-size: 12px; margin-left: 8px; }
   box-shadow: 0 8px 24px rgba(0, 0, 0, .24); }
 .sw { border-radius: 2px; }
 
-/* ---- Claude 비서 ---- */
-.ch-bubble { background: var(--card-2); color: var(--ink); border: 1px solid var(--line-soft); box-shadow: none; border-radius: 12px 12px 4px 12px; }
-.ch-avatar { background: var(--card-2); color: var(--muted); border: 1px solid var(--line); font-size: 12px; font-weight: 600; }
-.ch-form { background: var(--card-2); border-color: var(--line); border-radius: 12px; padding: 8px; }
-.ch-form:focus-within { border-color: color-mix(in srgb, var(--accent) 70%, var(--line)); box-shadow: none; }
-.ch-suggest button { background: var(--card-2); border-color: var(--line-soft); border-radius: 8px; }
-.ch-chip, .ch-text code, .ch-text pre { background: var(--card-2); border-color: var(--line-soft); }
-.ch-dots i { animation: ch-fade 1.2s infinite ease-in-out; }
-@keyframes ch-fade { 0%, 80%, 100% { opacity: .3; } 40% { opacity: 1; } }
-.chat-card { min-height: calc(100vh - 120px); }
-
 /* ---- 움직임: 본문 한 번만 살짝 올라옴 ---- */
 @keyframes ms-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 main:not([hidden]) { animation: ms-rise .36s var(--ease) both; }
@@ -389,7 +376,7 @@ main:not([hidden]) { animation: ms-rise .36s var(--ease) both; }
   .tabs button { justify-content: center; padding: 0; font-size: 0; gap: 0; }
   .tabs button::before { width: 20px; height: 20px; }
   .tabs button::after { content: none !important; }
-  .tabs [data-view="trend"], .tabs [data-view="chat"] { margin-top: 16px; }
+  .tabs [data-view="trend"] { margin-top: 16px; }
   .tabs [data-view="dash"] { margin-top: 0; }
   .kpis { grid-template-columns: 1fr 1fr; }
   .kpi:nth-child(3) { border-left: 0; }
@@ -401,7 +388,7 @@ main:not([hidden]) { animation: ms-rise .36s var(--ease) both; }
   .logo { width: 28px; height: 28px; }
   .tabs { flex-direction: row; margin: 0 0 0 12px; overflow-x: auto; gap: 4px; }
   .tabs button { width: 36px; flex: none; }
-  .tabs [data-view="settings"], .tabs [data-view="trend"], .tabs [data-view="chat"] { margin-top: 0; }
+  .tabs [data-view="settings"], .tabs [data-view="trend"] { margin-top: 0; }
   .top { position: static; height: auto; padding: 12px 16px; flex-wrap: wrap; }
   .page-head { flex-wrap: wrap; }
   main { padding: 16px 16px 32px; gap: 12px; }
@@ -422,7 +409,6 @@ main:not([hidden]) { animation: ms-rise .36s var(--ease) both; }
 .tabs [data-view="cash"] { --ico: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' ><path stroke='none' d='M0 0h24v24H0z' fill='none' /><path d='M17 8v-3a1 1 0 0 0 -1 -1h-10a2 2 0 0 0 0 4h12a1 1 0 0 1 1 1v3m0 4v3a1 1 0 0 1 -1 1h-12a2 2 0 0 1 -2 -2v-12' /><path d='M20 12v4h-4a2 2 0 0 1 0 -4h4' /></svg>"); }
 .tabs [data-view="tax"] { --ico: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' ><path stroke='none' d='M0 0h24v24H0z' fill='none' /><path d='M9 14l6 -6' /><path d='M9 8.5a.5 .5 0 1 0 1 0a.5 .5 0 1 0 -1 0' fill='currentColor' /><path d='M14 13.5a.5 .5 0 1 0 1 0a.5 .5 0 1 0 -1 0' fill='currentColor' /><path d='M5 21v-16a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v16l-3 -2l-2 2l-2 -2l-2 2l-2 -2l-3 2' /></svg>"); }
 .tabs [data-view="re"] { --ico: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' ><path stroke='none' d='M0 0h24v24H0z' fill='none' /><path d='M8 9l5 5v7h-5v-4m0 4h-5v-7l5 -5m1 1v-6a1 1 0 0 1 1 -1h10a1 1 0 0 1 1 1v17h-8' /><path d='M13 7l0 .01' /><path d='M17 7l0 .01' /><path d='M17 11l0 .01' /><path d='M17 15l0 .01' /></svg>"); }
-.tabs [data-view="chat"] { --ico: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' ><path stroke='none' d='M0 0h24v24H0z' fill='none' /><path d='M3 20l1.3 -3.9c-2.324 -3.437 -1.426 -7.872 2.1 -10.374c3.526 -2.501 8.59 -2.296 11.845 .48c3.255 2.777 3.695 7.266 1.029 10.501c-2.666 3.235 -7.615 4.215 -11.574 2.293l-4.7 1' /></svg>"); }
 .tabs [data-view="settings"] { --ico: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' ><path stroke='none' d='M0 0h24v24H0z' fill='none' /><path d='M12 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0' /><path d='M4 6l8 0' /><path d='M16 6l4 0' /><path d='M6 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0' /><path d='M4 12l2 0' /><path d='M10 12l10 0' /><path d='M15 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0' /><path d='M4 18l11 0' /><path d='M19 18l1 0' /></svg>"); }
 #refresh { --ico: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' ><path stroke='none' d='M0 0h24v24H0z' fill='none' /><path d='M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4' /><path d='M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4' /></svg>"); }
 #theme { --ico: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' ><path stroke='none' d='M0 0h24v24H0z' fill='none' /><path d='M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0' /><path d='M3 12h1m8 -9v1m8 8h1m-9 8v1m-6.4 -15.4l.7 .7m12.1 -.7l-.7 .7m0 11.4l.7 .7m-12.1 -.7l-.7 .7' /></svg>"); }

@@ -46,6 +46,48 @@ class PreviewIn(BaseModel):
     sample: int = Field(default=3, ge=1, le=20)
 
 
+class HomeRegion(BaseModel):
+    lawd_cd: str = Field(pattern=r"^\d{5}$")
+    regulated: bool | None = None
+
+
+class HomeProfileIn(BaseModel):
+    regions: list[HomeRegion] | None = Field(default=None, max_length=10)
+    cash: Decimal | None = Field(default=None, ge=0)
+    use_assets: bool = False  # True 면 cash 를 비우고 금융자산 합계를 씀
+    extra_cash: Decimal | None = Field(default=None, ge=0)
+    income: Decimal | None = Field(default=None, ge=0)
+    first_home: bool | None = None
+    newlywed: bool | None = None
+    homeless: bool | None = None
+    repay_existing: bool | None = None
+    products: list[str] | None = None
+    rates: dict[str, float] | None = None
+    stress: dict[str, float] | None = None
+    dsr: float | None = Field(default=None, gt=0, le=1)
+    months: int | None = Field(default=None, ge=1, le=24)
+    min_area: float | None = Field(default=None, ge=0)
+    max_area: float | None = Field(default=None, ge=0)
+
+
+class NearbyIn(BaseModel):
+    query: str = Field(min_length=2, max_length=120)
+    radius_km: float = Field(default=3, ge=0.5, le=10)
+    months: int = Field(default=12, ge=3, le=24)
+
+
+class ListingIn(BaseModel):
+    lawd_cd: str = Field(pattern=r"^\d{5}$")
+    apt_name: str = Field(min_length=1, max_length=100)
+    umd_nm: str | None = Field(default=None, max_length=50)
+    area: Decimal = Field(gt=0, le=1000)
+    area_tol: Decimal = Field(default=Decimal(3), ge=0, le=30)
+    ask_price: Decimal = Field(gt=0)
+    floor: str | None = Field(default=None, max_length=20)
+    url: str | None = Field(default=None, max_length=500)
+    note: str | None = Field(default=None, max_length=300)
+
+
 class UpdateIn(BaseModel):
     ids: list[int] | None = None
 
@@ -222,6 +264,61 @@ def register(app: FastAPI, rt, write_dep) -> WealthService:
     @r.post("/realestate/update", dependencies=W)
     async def re_update(u: UpdateIn):
         return {"results": await w.re_update(u.ids)}
+
+    # ---- 근처 아파트 추천 ----------------------------------------------------------
+    @r.get("/home/nearby")
+    async def nearby():
+        return w.nearby_state()
+
+    @r.post("/home/nearby", dependencies=W)
+    async def nearby_start(b: NearbyIn):
+        try:
+            return await w.nearby_start(b.query.strip(), b.radius_km, b.months)
+        except R.MolitError as e:
+            raise HTTPException(409, str(e))
+
+    # ---- 내 집 찾기 -------------------------------------------------------------
+    @r.get("/home")
+    async def home():
+        return await w.home_summary()
+
+    @r.put("/home/profile", dependencies=W)
+    async def home_profile(p: HomeProfileIn):
+        from msa.wealth import home as H
+
+        d = p.model_dump(exclude_none=True)
+        use_assets = d.pop("use_assets", False)
+        if "products" in d:
+            d["products"] = [k for k in d["products"] if k in H.PRODUCTS] or list(H.PRODUCTS)
+        for k in ("cash", "extra_cash", "income"):
+            if k in d:
+                d[k] = float(d[k])
+        if use_assets:
+            d["cash"] = None
+        return w.home_save(d)
+
+    @r.get("/home/search")
+    async def home_search(lawd_cd: str = Query(pattern=r"^\d{5}$")):
+        try:
+            return await w.home_search(lawd_cd)
+        except Exception as e:  # noqa: BLE001
+            re_err(e)
+
+    @r.get("/home/listings")
+    async def home_listings():
+        return await w.home_listings()
+
+    @r.post("/home/listings", dependencies=W)
+    async def home_listing_add(x: ListingIn):
+        d = x.model_dump()
+        for k in ("area", "area_tol", "ask_price"):
+            d[k] = float(d[k])
+        return w.home_listing_add(d)
+
+    @r.delete("/home/listings/{id_}", dependencies=W)
+    async def home_listing_del(id_: int):
+        nf(w.home_listing_delete(id_))
+        return {"ok": True}
 
     app.include_router(r)
     return w

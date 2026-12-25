@@ -238,22 +238,30 @@
 
 <main id="view-re" class="wview" hidden>
   <section class="card">
-    <div class="card-head"><h2>공공데이터포털 서비스키</h2><span class="conn" id="re-key-state"></span></div>
-    <ol class="guide">
-      <li><a href="https://www.data.go.kr/data/15126468/openapi.do" target="_blank" rel="noopener">국토교통부_아파트 매매 실거래가 상세 자료</a> 페이지에서 로그인 후 <b>활용신청</b>을 누릅니다 (자동 승인).</li>
-      <li>마이페이지 → 개발계정에서 <b>일반 인증키 (Decoding)</b> 를 복사해 아래에 붙여넣고 저장합니다. 승인 직후에는 1~2시간 뒤부터 동작할 수 있어요.</li>
-      <li>연결 테스트로 확인한 뒤, 아래에서 내 아파트를 찾아 연동합니다. 이후 <b>매주 자동으로</b> 시세를 갱신합니다.</li>
-    </ol>
-    <form id="re-key" class="mform" autocomplete="off">
-      <label class="grow">서비스키<input name="molit_service_key" type="password" placeholder="일반 인증키 (Decoding)"></label>
-      <div class="mbtns">
-        <button type="submit" class="primary">저장</button>
-        <button type="button" id="re-test">연결 테스트</button>
-        <button type="button" class="link danger" id="re-key-clear">키 지우기</button>
-      </div>
+    <div class="card-head"><h2>동네 시세와 살 만한 아파트</h2><span class="muted">자금·대출 조건은 '내 집 찾기' 탭 기준 · 참고용이며 투자 권유가 아닙니다</span></div>
+    <form id="nb-form" class="mform" autocomplete="off">
+      <label class="grow">기준 위치<input name="query" required maxlength="120" placeholder="예: 판교역, 서울 강남구 테헤란로 152, 회사 주소"></label>
+      <label>반경<select name="radius_km"><option value="1">1km</option><option value="2">2km</option><option value="3" selected>3km</option><option value="5">5km</option><option value="7">7km</option></select></label>
+      <label>거래 기간<select name="months"><option value="6">6개월</option><option value="12" selected>12개월</option><option value="24">24개월</option></select></label>
+      <div class="mbtns"><button type="submit" class="primary">찾기</button></div>
+      <div class="hint muted">위치는 OpenStreetMap 으로 찾습니다. 처음 보는 동네는 동·단지 위치를 하나씩 확인하느라 1~3분 걸리고, 그다음부터는 바로 나옵니다.</div>
     </form>
-    <ul class="steps" id="re-steps"></ul>
+    <div id="nb-status" class="muted nb-status" hidden></div>
+    <div id="nb-out" hidden>
+      <div class="kv nb-kv" id="nb-kv"></div>
+      <div id="nb-chart" class="chart nb-chart" role="img" aria-label="반경 안 아파트 월별 실거래 시세"></div>
+      <h3 class="nb-h">살 수 있는 단지 <span class="muted" id="nb-ok-note"></span></h3>
+      <div class="table-wrap scroll"><table id="nb-ok" class="plain nb-table">
+        <thead><tr><th class="num">점수</th><th>단지</th><th class="num">거리</th><th class="num">면적</th><th class="num">최근 실거래</th><th class="num">㎡당 · 주변 대비</th><th class="num">준공</th><th class="num">거래</th><th>대출 · 월 상환</th><th></th></tr></thead>
+        <tbody></tbody></table></div>
+      <h3 class="nb-h">조금 더 있으면 살 수 있는 단지</h3>
+      <div class="table-wrap scroll"><table id="nb-stretch" class="plain nb-table">
+        <thead><tr><th>단지</th><th class="num">거리</th><th class="num">면적</th><th class="num">최근 실거래</th><th class="num">부족한 현금</th><th>막히는 조건</th><th></th></tr></thead>
+        <tbody></tbody></table></div>
+      <p class="muted nb-note" id="nb-note"></p>
+    </div>
   </section>
+
 
   <section class="card">
     <div class="card-head">
@@ -270,7 +278,7 @@
   </section>
 
   <section class="card">
-    <div class="card-head"><h2>아파트 연동하기</h2><span class="muted">대시보드의 '직접 입력 자산'에 부동산을 먼저 추가해 두세요.</span></div>
+    <div class="card-head"><h2>아파트 연동하기</h2><span class="muted">대상 자산에서 기존 부동산 자산을 고르거나 &#39;새 부동산 자산으로 추가&#39;를 고르세요.</span></div>
     <form id="re-find" class="mform" autocomplete="off">
       <label class="grow">시군구<input name="region" list="re-regions" placeholder="예: 강남구, 수원시 영통구, 성남시 분당구" required></label>
       <div class="mbtns"><button type="submit">단지 불러오기</button></div>
@@ -302,5 +310,59 @@
       <div class="hint muted">시세 = 조건에 맞는 최근 거래 n건의 중앙값 × 지분. 해제(취소)된 거래는 뺍니다.</div>
     </form>
     <div id="re-preview-out"></div>
+  </section>
+</main>
+
+<main id="view-home" class="wview" hidden>
+  <section class="card">
+    <div class="card-head"><h2>내 조건</h2><span class="muted" id="hm-note"></span></div>
+    <form id="hm-form" class="mform" autocomplete="off">
+      <label>쓸 수 있는 현금<input name="cash" inputmode="numeric" placeholder="비우면 금융자산 합계"></label>
+      <label>더할 돈<input name="extra_cash" inputmode="numeric" placeholder="기존 집 매도금·지원금" title="기존 집을 팔아 보탤 돈, 가족 지원 등"></label>
+      <label>연소득 (부부 합산)<input name="income" inputmode="numeric" required></label>
+      <label class="check"><input type="checkbox" name="homeless">무주택</label>
+      <label class="check"><input type="checkbox" name="first_home">생애최초</label>
+      <label class="check"><input type="checkbox" name="newlywed">신혼부부</label>
+      <label class="check" title="기존 집을 팔아 대출을 갚는 경우. 매도 후 남는 돈은 '더할 돈'에 넣으세요"><input type="checkbox" name="repay_existing">기존 대출은 갚고 계산</label>
+      <label>찾을 기간(개월)<input name="months" inputmode="numeric"></label>
+      <label>전용면적 ㎡ 이상<input name="min_area" inputmode="decimal" placeholder="0"></label>
+      <label>이하<input name="max_area" inputmode="decimal" placeholder="제한 없음"></label>
+      <fieldset class="hm-products"><legend>대출 상품 · 금리 %</legend><div id="hm-products"></div></fieldset>
+      <div class="mbtns"><button type="submit" class="primary">저장하고 다시 계산</button></div>
+    </form>
+    <div id="hm-funds" class="hm-funds"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>관심 지역</h2><span class="muted">지역마다 살 수 있는 최대 가격 (전용 84㎡ 기준 세금·비용 포함)</span></div>
+    <form id="hm-region" class="mform" autocomplete="off">
+      <label class="grow">시군구<input name="region" list="re-regions" placeholder="예: 강남구, 수원시 영통구" required></label>
+      <div class="mbtns"><button type="submit">지역 추가</button></div>
+    </form>
+    <div id="hm-regions" class="hm-regions"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>살 수 있는 단지</h2><span class="muted" id="hm-search-info"></span></div>
+    <div id="hm-tabs" class="hm-tabs"></div>
+    <input id="hm-filter" class="grow-input" placeholder="단지·법정동 이름으로 거르기" hidden>
+    <div class="table-wrap scroll"><table id="hm-table" class="plain">
+      <thead><tr><th>단지 · 법정동</th><th class="num">전용(평)</th><th class="num">최근 실거래 중앙값</th><th>최근 거래</th><th class="num">대출</th><th class="num">필요 현금</th><th class="num">월 상환</th><th>판정</th></tr></thead>
+      <tbody></tbody></table></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>관심 매물 (호가 vs 실거래)</h2><span class="muted">네이버부동산 등에서 본 매물을 넣으면 같은 단지·면적 실거래와 비교합니다</span></div>
+    <form id="hm-listing" class="mform" autocomplete="off">
+      <label>시군구<input name="region" list="re-regions" required></label>
+      <label class="grow">단지 이름<input name="apt_name" required maxlength="100"></label>
+      <label>법정동(선택)<input name="umd_nm" maxlength="50"></label>
+      <label>전용면적 ㎡<input name="area" required inputmode="decimal"></label>
+      <label>호가 (원)<input name="ask_price" required inputmode="numeric" placeholder="예: 950000000 또는 9.5억"></label>
+      <label>층(선택)<input name="floor" maxlength="20"></label>
+      <label class="grow">링크(선택)<input name="url" maxlength="500"></label>
+      <div class="mbtns"><button type="submit" class="primary">매물 추가</button></div>
+    </form>
+    <div id="hm-listings" class="hm-listings"></div>
   </section>
 </main>

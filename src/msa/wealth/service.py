@@ -39,6 +39,8 @@ class WealthService:
         self._store: WealthStore | None = None
         self._task: asyncio.Task | None = None
         self._re_lock = asyncio.Lock()
+        self._nearby: dict = {"running": False, "progress": "", "error": None}
+        self._nearby_task: asyncio.Task | None = None
 
     # ---- 저장소 (모의/실데이터 DB 전환 따라감) ---------------------------------
     @property
@@ -125,6 +127,159 @@ class WealthService:
             return await R.complexes(c, lawd_cd)
         finally:
             await c.aclose()
+
+    # ---- 내 집 찾기 -----------------------------------------------------------
+    def home_profile(self) -> dict:
+        from msa.wealth import home as H
+
+        return {**H.DEFAULT_PROFILE, **(self.store.get_kv("home_profile") or {})}
+
+    def home_save(self, prof: dict) -> dict:
+        from msa.wealth import home as H
+
+        cur = self.home_profile()
+        cur.update({k: v for k, v in prof.items() if k in H.DEFAULT_PROFILE})
+        self.store.set_kv("home_profile", cur)
+        return cur
+
+    async def home_funds(self) -> dict:
+        """금융자산(부동산 제외)과 기존 대출의 연간 상환액."""
+        v = await self.view()
+        fin = {b.key: b.value_krw for b in v.by_class if b.key != "REAL_ESTATE"}
+        liab = self.store.liabilities()
+        annual = sum(((x.monthly_payment or (x.balance * (x.rate or 0) / 100 / 12)) * 12 for x in liab), Decimal(0))
+        return {"financial_krw": sum(fin.values(), Decimal(0)),
+                "by_class": [{"key": b.key, "label": b.label, "value_krw": b.value_krw} for b in v.by_class
+                             if b.key != "REAL_ESTATE"],
+                "debts_krw": sum((x.balance for x in liab), Decimal(0)), "existing_annual_krw": annual}
+
+    async def home_summary(self) -> dict:
+        from msa.wealth import home as H
+
+        prof = self.home_profile()
+        f = await self.home_funds()
+        if prof.get("repay_existing"):
+            f["existing_annual_krw"] = Decimal(0)
+        cash = float(prof["cash"] if prof.get("cash") is not None else f["financial_krw"]) + float(prof.get("extra_cash") or 0)
+        regions = []
+        for r in prof.get("regions") or []:
+            cd = r["lawd_cd"]
+            reg = bool(r.get("regulated", H.is_regulated(cd)))
+            cap = H.is_capital_area(cd)
+            regions.append({"lawd_cd": cd, "name": R.regions().get(cd, cd), "regulated": reg, "capital": cap,
+                            "max": H.max_price(prof, cash, reg, cap, float(f["existing_annual_krw"]))})
+        return {"profile": prof, "funds": f, "cash": round(cash), "regions": regions,
+                "products": {k: {"name": v["name"], "rate": v["rate"], "years": v["years"], "desc": v["desc"]}
+                             for k, v in H.PRODUCTS.items()},
+                "rules_note": H.RULES_NOTE, "mock": self.rt.settings.mock,
+                "key_set": bool(self.rt.settings.molit_service_key.get_secret_value())}
+
+    async def home_search(self, lawd_cd: str) -> dict:
+        from msa.wealth import home as H
+
+        s = await self.home_summary()
+        prof, cash = s["profile"], float(s["cash"])
+        ex = float(s["funds"]["existing_annual_krw"])
+        r = next((x for x in s["regions"] if x["lawd_cd"] == lawd_cd), None)
+        reg = r["regulated"] if r else H.is_regulated(lawd_cd)
+        cap = H.is_capital_area(lawd_cd)
+        c = self.molit()
+        try:
+            deals = await H.region_deals(c, lawd_cd, int(prof.get("months") or 6))
+        finally:
+            await c.aclose()
+        rows = []
+        lo, hi = float(prof.get("min_area") or 0), float(prof.get("max_area") or 0)
+        for g in H.group_complexes(deals):
+            if (lo and g["area"] < lo) or (hi and g["area"] > hi):
+                continue
+            pl = H.plan(g["median"], g["area"], prof, cash, reg, cap, ex)
+            b = pl["best"]
+            rows.append({**g, "ok": pl["ok"], "short": b["short"] if b else None, "need_cash": b["need_cash"] if b else None,
+                         "loan": b["amount"] if b else 0, "monthly": b["monthly"] if b else 0,
+                         "product": b["name"] if b else None, "costs": pl["costs"]["total"]})
+        rows.sort(key=lambda x: (not x["ok"], -x["median"] if x["ok"] else (x["short"] or 9e18)))
+        return {"lawd_cd": lawd_cd, "name": R.regions().get(lawd_cd, lawd_cd), "regulated": reg, "capital": cap,
+                "months": int(prof.get("months") or 6), "deals": len(deals), "rows": rows[:600],
+                "ok_count": sum(1 for x in rows if x["ok"]), "total": len(rows), "cash": round(cash),
+                "max": r["max"] if r else None}
+
+    # ---- 근처 아파트 추천 -----------------------------------------------------------
+    def nearby_state(self) -> dict:
+        return {**self._nearby, "last": self.store.get_kv("home_nearby")}
+
+    async def nearby_start(self, query: str, radius: float, months: int) -> dict:
+        if self._nearby["running"]:
+            return self.nearby_state()
+        s = self.rt.settings
+        if not s.mock and not s.molit_service_key.get_secret_value():
+            raise R.MolitError("연동 설정에서 공공데이터포털 서비스키를 먼저 저장하세요.")
+        self._nearby = {"running": True, "progress": "시작하는 중", "error": None, "query": query}
+        self._nearby_task = asyncio.create_task(self._nearby_run(query, radius, months))
+        return self.nearby_state()
+
+    async def _nearby_run(self, query: str, radius: float, months: int) -> None:
+        from msa.wealth import nearby as N
+
+        def prog(msg: str) -> None:
+            self._nearby["progress"] = msg
+
+        c = geo = None
+        try:
+            summ = await self.home_summary()
+            prof = summ["profile"]
+            reg = {r["lawd_cd"]: r["regulated"] for r in summ["regions"]}
+            c = self.molit()
+            geo = N.Geocoder(self.store, mock=self.rt.settings.mock)
+            res = await N.search(c, geo, query, radius, months, prof, float(summ["cash"]),
+                                 float(summ["funds"]["existing_annual_krw"]), prog, reg)
+            self.store.set_kv("home_nearby", res)
+            self._nearby = {"running": False, "progress": "", "error": None}
+        except Exception as e:  # noqa: BLE001
+            log.warning("nearby search failed: %s", e)
+            self._nearby = {"running": False, "progress": "", "error": str(e)[:400]}
+        finally:
+            if c is not None:
+                await c.aclose()
+            if geo is not None:
+                await geo.aclose()
+
+    def home_listings_raw(self) -> list[dict]:
+        return self.store.get_kv("home_listings") or []
+
+    def home_listing_add(self, item: dict) -> dict:
+        xs = self.home_listings_raw()
+        item = {**item, "id": max((x["id"] for x in xs), default=0) + 1, "created_at": date.today().isoformat()}
+        self.store.set_kv("home_listings", xs + [item])
+        return item
+
+    def home_listing_delete(self, id_: int) -> bool:
+        xs = self.home_listings_raw()
+        ys = [x for x in xs if x["id"] != id_]
+        self.store.set_kv("home_listings", ys)
+        return len(ys) != len(xs)
+
+    async def home_listings(self) -> dict:
+        from msa.wealth import home as H
+
+        s = await self.home_summary()
+        prof, cash, ex = s["profile"], float(s["cash"]), float(s["funds"]["existing_annual_krw"])
+        out = []
+        c = self.molit()
+        try:
+            for x in self.home_listings_raw():
+                cd = x["lawd_cd"]
+                reg, cap = H.is_regulated(cd), H.is_capital_area(cd)
+                try:
+                    cmp_ = H.compare_listing(x, await H.region_deals(c, cd, 12))
+                    err = None
+                except Exception as e:  # noqa: BLE001
+                    cmp_, err = {"deals": [], "median": None, "premium": None, "high": None, "count": 0}, str(e)[:200]
+                pl = H.plan(float(x["ask_price"]), float(x["area"]), prof, cash, reg, cap, ex)
+                out.append({**x, "region": R.regions().get(cd, cd), "compare": cmp_, "plan": pl, "error": err})
+        finally:
+            await c.aclose()
+        return {"listings": out, "cash": round(cash)}
 
     async def re_test(self) -> list[dict]:
         s = self.rt.settings
